@@ -11,11 +11,14 @@ import {
   Tray,
   Menu,
   nativeImage,
+  nativeTheme,
+  screen,
 } from 'electron'
 import type { NativeImage } from 'electron'
 import path from 'node:path'
+import os from 'node:os'
 import fs from 'node:fs/promises'
-import { existsSync, statSync, rmSync } from 'node:fs'
+import { existsSync, statSync, rmSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { testConnection, syncWorkspace, onSyncProgress } from './sync'
 import { runAgent, type AgentEvent, type AgentHost } from './agentSdk'
@@ -25,6 +28,7 @@ import { checkUpdate } from './update'
 import { lockZoom } from './lock-zoom'
 import { readPrefs, writePrefs } from './prefs'
 import { bootThemeOf, migrateStickies, patchSettings, readSettings } from './settings'
+import { readWindowState, writeWindowState } from './win-state'
 import {
   bindOf,
   closeAllStickies,
@@ -127,18 +131,62 @@ function resolveTrayIcon(): NativeImage | null {
   return img.isEmpty() ? null : img.resize({ width: 16, height: 16 })
 }
 
+/* ── 主窗口尺寸/位置记忆 ──
+   三栏固定宽度在 1180 默认窗里编辑区本来就偏窄，用户拖大一次之后
+   下次启动不该又缩回去。拖动时防抖写，关窗/退出前强制写一次。 */
+let winStateTimer: ReturnType<typeof setTimeout> | null = null
+
+function persistWindowState(): void {
+  if (!win || win.isDestroyed()) return
+  const b = win.getNormalBounds()
+  writeWindowState(LOCAL_APP_DATA, {
+    x: b.x,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+    maximized: win.isMaximized(),
+  })
+}
+
+function scheduleWindowState(): void {
+  if (winStateTimer) clearTimeout(winStateTimer)
+  winStateTimer = setTimeout(() => {
+    winStateTimer = null
+    persistWindowState()
+  }, 250)
+}
+
+/** 存下来的坐标至少要有这么大块落在某块屏幕的工作区里，才认为还能看见 */
+function windowOnScreen(x: number, y: number, w: number, h: number): boolean {
+  return screen.getAllDisplays().some((d) => {
+    const a = d.workArea
+    const ix = Math.min(x + w, a.x + a.width) - Math.max(x, a.x)
+    const iy = Math.min(y + h, a.y + a.height) - Math.max(y, a.y)
+    return ix >= 120 && iy >= 80
+  })
+}
+
 function createWindow() {
   /* 开窗前定下主题：渲染层读设置是异步的，等它回来第一帧已经画完了，
      深色用户每次启动都要先闪一下浅色。这里同步读一次交给 preload，
      第一帧就是对的（也免得再往 localStorage 里存一份主题副本）。 */
   /* 开窗前先算一次主题，交给 preload 当第一帧的配色。
-     注意：只有安装器写过 vault.json 时这里才知道库在哪；正常启动时库是
-     渲染层报上来的（要等页面跑起来），所以这个值常常是 null —— 那种情况
-     由下面「等渲染层就绪再显示窗口」兜住，而不是退回 localStorage 存副本。 */
-  const boot = bootThemeOf(activeRoot, LOCAL_APP_DATA)
+     保存的是「跟随系统」时，主进程在开窗这一刻先按系统外观解析成
+     实际的 light/dark —— preload 只认这两个值，第一帧才不会闪白。 */
+  const bootRaw = bootThemeOf(activeRoot, LOCAL_APP_DATA)
+  const boot: 'light' | 'dark' | null =
+    bootRaw === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : bootRaw
+  const savedWin = readWindowState(LOCAL_APP_DATA)
+  const keepPos =
+    savedWin.x !== null &&
+    savedWin.y !== null &&
+    windowOnScreen(savedWin.x, savedWin.y, savedWin.width, savedWin.height)
   win = new BrowserWindow({
-    width: 1180,
-    height: 760,
+    width: savedWin.width,
+    height: savedWin.height,
+    ...(keepPos && savedWin.x !== null && savedWin.y !== null
+      ? { x: savedWin.x, y: savedWin.y }
+      : {}),
     // 三栏 + 编辑区顶行那一排，低于这个宽度就装不下了：再窄下去，
     // 顶行的东西会被挤出窗口（连窗口按钮一起出去了）。
     // 想要更窄＝把侧栏收成窄轨，而不是让整排东西互相压。
@@ -161,6 +209,8 @@ function createWindow() {
       additionalArguments: boot ? [`--nota-theme=${boot}`] : [],
     },
   })
+
+  if (savedWin.maximized) win.maximize()
 
   /* 什么时候把窗口露出来。
      只等 ready-to-show 的话，第一帧用的还是「系统偏好」那套配色 —— 设置
@@ -201,7 +251,13 @@ function createWindow() {
      按下去什么都不会发生，这个功能就等于没有。
 
      要真正退出走托盘右键里的「退出 Nota」，那条路会把 isQuitting 立起来。 */
+  win.on('resize', scheduleWindowState)
+  win.on('move', scheduleWindowState)
+
   win.on('close', (e) => {
+    /* 进托盘是 hide 不是销毁：不在这里写一次，关窗后本来记得的尺寸
+       会被下一次启动按旧文件读回去。退出时也一样先存再放行。 */
+    persistWindowState()
     if (isQuitting) return
     e.preventDefault()
     win?.hide()
@@ -213,7 +269,11 @@ function createWindow() {
   })
 
   // 最大化状态变化时通知渲染层，用于切换按钮图标
-  const notifyMaximize = () => win?.webContents.send('window:maximized', win.isMaximized())
+  const notifyMaximize = () => {
+    if (!win) return
+    win.webContents.send('window:maximized', win.isMaximized())
+    scheduleWindowState()
+  }
   win.on('maximize', notifyMaximize)
   win.on('unmaximize', notifyMaximize)
 
@@ -275,6 +335,25 @@ if (DATA_HOME) {
      那个互不干扰，不会出现「第二个进程把请求转给已有窗口」的假象 */
   console.log(`[nota] 数据根已改到 ${DATA_HOME}`)
 }
+
+/**
+ * AppUserModelID —— 必须显式给，而且必须在这里（窗口建起来之前）给。
+ *
+ * 它决定两件事，第二件是踩出来的：
+ *
+ *  1. 任务栏把窗口归到哪个图标下、通知挂在谁身上。不给的话 Windows 按
+ *     可执行文件名猜，开发版和安装版会被当成两个不同的程序。
+ *  2. **开机自启的注册表值名**。Electron 在 Windows 上写
+ *     HKCU\...\Run 时用的是 GetAppUserModelID()，打包后这个值是空的 ——
+ *     于是 RegKey::WriteValue(L"") 静默失败：不抛异常、不留日志、
+ *     注册表里什么也没有。表现就是设置里点「开机时自动启动」，
+ *     切一下就弹「没设上」，而真正的理由跟安全软件一点关系都没有。
+ *     （dev 下反而正常：Electron 自带一个 electron.app.Electron，
+ *     所以这个 bug 只出现在装上以后。）
+ *
+ * 值本身要和 electron-builder.json 的 appId 一致，不然任务栏又分成两个。
+ */
+app.setAppUserModelId('com.ymtj.nota')
 
 /**
  * 安装时选的笔记目录、界面状态、便签，全都拼在 %LOCALAPPDATA%\Nota\ 下面。
@@ -352,6 +431,9 @@ function loginAtStartup(): boolean {
 /**
  * 开/关自启。--hidden 这个参数很关键：开机时只把托盘和快捷键带起来，
  * 不建主窗口 —— 早上开机第一件事不是看笔记，白占 100MB 内存没有意义。
+ *
+ * 返回值是「注册表读回来确实是这个状态」，因为 setLoginItemSettings
+ * 失败时是**静默**的（写不进去也不抛）。读回来对不上就说明没生效。
  */
 async function setAutoStart(on: boolean): Promise<boolean> {
   if (!canAutoStart()) return false
@@ -363,7 +445,28 @@ async function setAutoStart(on: boolean): Promise<boolean> {
   }
   await writePrefs(LOCAL_APP_DATA, { openAtLogin: on })
   await refreshTrayMenu()
-  return loginAtStartup() === on
+  const actual = loginAtStartup()
+  if (actual !== on) console.warn('[autostart] 注册表没写进去：want =', on, 'actual =', actual)
+  return actual === on
+}
+
+/**
+ * 启动时对一次开机自启的账。
+ *
+ * 安装完 prefs.json 里默认就是「开」，但注册表里还没有那一项 —— 光有
+ * 偏好没有登记，开机就是不会起来。所以每次启动看一眼：想要开、注册表里
+ * 却没有，就补写一次（幂等，已经在就什么都不做）。
+ *
+ * 只在「想要开」的方向补。用户在设置里关过（prefs 写了 false）的不碰，
+ * 在任务管理器「启动」里关掉的也不碰（那一项还在注册表里，只是被
+ * StartupApproved 标成禁用 —— 那是用户自己的决定，不该每次开机被改回去）。
+ */
+async function reconcileAutoStart(): Promise<void> {
+  if (!canAutoStart()) return
+  const prefs = await readPrefs(LOCAL_APP_DATA)
+  if (!prefs.openAtLogin) return
+  if (loginAtStartup()) return
+  await setAutoStart(true)
 }
 
 function showMain(): void {
@@ -676,6 +779,50 @@ ipcMain.handle('sticky:removeShot', (_e, id: string, name: string) =>
 ipcMain.handle('sticky:shotUrl', (_e, name: string) =>
   mediaUrl(shotPath(stickyDirOf(), name)),
 )
+
+/**
+ * 便签里的图拖到桌面 / 别的编辑器里。
+ *
+ * 渲染进程的 HTML5 拖拽只能吐出 data:/http: 的 URL，资源管理器不认；
+ * 真能把文件交到系统手上的是 webContents.startDrag。
+ *
+ * 交给系统的是一份**副本**，不是 media/ 里的原件：Windows 的拖放对同盘
+ * 默认按「移动」处理，递原件过去，用户拖到桌面之后便签里那张图就成了
+ * 破图。副本落在 %TEMP%/nota-drag，顺手清掉一天前的，不至于越攒越多。
+ */
+ipcMain.on('sticky:dragShot', (e, _id: string, name: string) => {
+  if (!name || name.includes('/') || name.includes('\\')) return
+  const src = shotPath(stickyDirOf(), name)
+  if (!existsSync(src)) return
+  try {
+    const dir = path.join(os.tmpdir(), 'nota-drag')
+    mkdirSync(dir, { recursive: true })
+    for (const f of readdirSync(dir)) {
+      const p = path.join(dir, f)
+      try {
+        if (Date.now() - statSync(p).mtimeMs > 24 * 3600 * 1000) rmSync(p, { force: true })
+      } catch {
+        /* 正被别的窗口占着，下一轮再清 */
+      }
+    }
+    const dst = path.join(dir, `${Date.now().toString(36)}-${name}`)
+    copyFileSync(src, dst)
+    /* 拖拽时跟着鼠标的那张小图。用图本身；图读不出来就退回应用图标，
+       空 NativeImage 在 Windows 上有时候连拖拽都起不来。 */
+    let icon = nativeImage.createEmpty()
+    const img = nativeImage.createFromPath(src)
+    if (!img.isEmpty()) {
+      icon = img.resize({ width: 64, height: 64 })
+    } else {
+      const p = resolveIcon()
+      const appImg = p ? nativeImage.createFromPath(p) : nativeImage.createEmpty()
+      if (!appImg.isEmpty()) icon = appImg.resize({ width: 32, height: 32 })
+    }
+    e.sender.startDrag({ file: dst, icon })
+  } catch (err) {
+    console.error('[sticky] 拖出图片失败：', err)
+  }
+})
 
 /* 便签窗口把正文里扫出来的 `#标签` 挂到这张纸上。
    走「只加不减」：窗口可能停在那儿开着很久，期间用户从列表里给它补过标签，
@@ -1758,10 +1905,23 @@ function trashKey(rel: string) {
 }
 
 // 选择工作区目录
-ipcMain.handle('workspace:pick', async () => {
+// startDir 是渲染层递过来的「现在在哪 / 最近用过哪个」：系统对话框没有它
+// 就从桌面（或上次目录）开始，用户每切一次都得重新点进去，还容易在桌面
+// 上顺手新建一堆空文件夹。传进来的路径不存在就当没传，别让对话框打不开。
+ipcMain.handle('workspace:pick', async (_e, startDir?: string) => {
   if (!win) return null
+  let defaultPath: string | undefined
+  if (typeof startDir === 'string' && startDir.trim() && existsSync(startDir)) {
+    try {
+      if (statSync(startDir).isDirectory()) defaultPath = startDir
+    } catch {
+      /* 读不了就不带，退回系统默认位置 */
+    }
+  }
   const result = await dialog.showOpenDialog(win, {
     title: '选择笔记目录',
+    buttonLabel: '打开这个文件夹',
+    defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   })
   if (result.canceled || result.filePaths.length === 0) return null
@@ -2904,6 +3064,9 @@ async function boot(): Promise<void> {
 
   buildTray()
   await applyHotkeys()
+  /* 装完第一次启动就要把自启登记上（默认就是开的，不用人再去设置里点）。
+     放在 buildTray 之后：setAutoStart 会重刷一遍托盘菜单。 */
+  await reconcileAutoStart()
 
   /* 开机自启那一轮带 --hidden：只把托盘和快捷键带起来，不建主窗。
      早上开机第一件事不是看笔记，没必要先占一屏内存。
@@ -2945,6 +3108,7 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   quitting = true
   isQuitting = true
+  persistWindowState()
   void flushStickies()
     .catch(() => {})
     .finally(() => app.quit())

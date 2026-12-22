@@ -127,7 +127,7 @@ await sleep(300)
 /* ── 5. 关系图 ── */
 await evaluate(`
   (() => {
-    const b = [...document.querySelectorAll('.nav-item')].find((x) => x.textContent.includes('关系图'))
+    const b = document.querySelector('.mini[data-role="side-graph"]')
     b?.click()
     return !!b
   })()
@@ -181,7 +181,7 @@ ok('7.图上点空白处不会崩（画布还在）', await evaluate(`!!document
 /* 回到正文 */
 await evaluate(`
   (() => {
-    const b = [...document.querySelectorAll('.nav-item')].find((x) => x.textContent.includes('关系图'))
+    const b = document.querySelector('.mini[data-role="side-graph"]')
     b?.click()
     return !!b
   })()

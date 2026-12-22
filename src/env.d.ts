@@ -20,7 +20,7 @@ declare module '*.vue' {
 }
 
 interface NoteApi {
-  pickWorkspace(): Promise<string | null>
+  pickWorkspace(startDir?: string): Promise<string | null>
   ensureVault(): Promise<{
     root: string | null
     file: string | null
@@ -323,6 +323,8 @@ interface StickyApi {
   removeShot(id: string, name: string): Promise<string[]>
   /** 文件名 → nota-media:// 地址，直接给 <img src> */
   shotUrl(name: string): Promise<string>
+  /** 把这张图拖到桌面 / 别的编辑器。由主进程发起系统级拖拽 */
+  dragOut(id: string, name: string): void
   onFocus(cb: () => void): void
   /** 列表里右键换了纸色 */
   onColor(cb: (color: string) => void): void

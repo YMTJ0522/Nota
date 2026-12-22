@@ -49,11 +49,11 @@ export interface StickyMeta {
   /** 标记图标（技术栈 / emoji）。列表里一眼认出来，不用读标题 */
   icon?: { kind: 'brand' | 'emoji'; id: string }
   /**
-   * 贴进来的图片，存的是便签目录下 `media/` 里的文件名。
+   * 这张纸上贴过的图片，存的是便签目录下 `media/` 里的文件名。
    *
-   * 不写进正文：正文底下那层镜像靠行高和 textarea 严格对齐，插一张图
-   * 之后所有行都错位。所以图片挂在纸底部的一条托盘上，正文里一个字不提；
-   * 存为笔记时才转成 Markdown 图片链接。
+   * 正文里也有位置：每一张图是单独一行 `![](media/xxx.png)`。两处都要留 ——
+   * 正文是给人看顺序的，这张清单是给磁盘看的（删纸时按它清文件、
+   * 老便签打开时靠它把图补回正文）。
    */
   shots?: string[]
 }
@@ -150,10 +150,24 @@ function plainLine(l: string): string {
   )
 }
 
-/** 从正文里抠出列表要显示的两行：标题 + 预览，顺便数一下字数 */
+/** 正文里对便签图的引用。和渲染层 src/sticky/doc.ts 用的是同一套写法 */
+const SHOT_REF = /!\[[^\]]*\]\(media\/([^)\s]+)\)/g
+
+/** 只判断「这一行是不是图片」—— 不带 g，免得 test 的 lastIndex 到处留痕 */
+const SHOT_LINE = /^!\[[^\]]*\]\(media\//
+
+/**
+ * 从正文里抠出列表要显示的两行：标题 + 预览，顺便数一下字数。
+ *
+ * 图片引用要先摘掉：`![](media/s-xxx.png)` 是一段路径，不是句子 ——
+ * 让它进标题或预览，列表里满屏都是 s-m3k9-xxx.png。
+ */
 function summarize(text: string): { title: string; preview: string; chars: number } {
-  const chars = text.replace(/\s/g, '').length
-  const lines = text.split(/\r?\n/)
+  const hasShot = SHOT_REF.test(text)
+  SHOT_REF.lastIndex = 0
+  const body = text.replace(SHOT_REF, '')
+  const chars = body.replace(/\s/g, '').length
+  const lines = body.split(/\r?\n/)
   let title = ''
   for (const line of lines) {
     const t = line.replace(/^[#>\-*\s]+/, '').trim()
@@ -171,7 +185,7 @@ function summarize(text: string): { title: string; preview: string; chars: numbe
     .filter((l) => l && !/^(#[^\s#]+\s*)+$/.test(l))
     .join(' ')
   return {
-    title: title || '空白便签',
+    title: title || (hasShot ? '图片便签' : '空白便签'),
     /* 220 而不是 90：便签墙上的一张卡片要显示到四五行为止。
        列表那一侧只用一行 ellipsis，多一点字数不影响它。 */
     preview: rest.length > 220 ? `${rest.slice(0, 220)}…` : rest,
@@ -274,6 +288,11 @@ export async function writeSticky(dir: string, id: string, text: string): Promis
   await fs.mkdir(dir, { recursive: true })
   if (text.trim()) {
     await writeAtomic(path.join(dir, `${id}.md`), text)
+  } else {
+    /* 用户把字和图片全删光了：磁盘上那份要跟着消失。
+       只「不写」的话旧内容会原封不动留在那儿，下次打开又回来了 ——
+       看起来就是「删不掉」。 */
+    await fs.rm(path.join(dir, `${id}.md`), { force: true })
   }
   await serialize(async () => {
     const metas = await readIndex(dir)
@@ -352,8 +371,18 @@ export async function renameSticky(
 
   const text = await readSticky(dir, id)
   const lines = text.split(/\r?\n/)
-  const at = lines.findIndex((l) => l.replace(/^[#>\-*\s]+/, '').trim())
-  const next = at < 0 ? t : (lines.splice(at, 1, t), lines.join('\n'))
+  /* 图片行不能当标题：一张只有图的便签，第一行就是 `![](media/x.png)`。
+     整行替换掉的话，重命名会顺手把那张图删了。 */
+  const at = lines.findIndex((l) => l.replace(/^[#>\-*\s]+/, '').trim() && !SHOT_LINE.test(l))
+  let next: string
+  if (at >= 0) {
+    lines.splice(at, 1, t)
+    next = lines.join('\n')
+  } else {
+    /* 整张纸只有图（或者本来是空的）：标题只能顶在前面。
+       直接 `next = t` 会把图片行整个抹掉 —— 改个名顺手删了用户的图。 */
+    next = text.trim() ? `${t}\n${text}` : t
+  }
 
   await fs.mkdir(dir, { recursive: true })
   await writeAtomic(path.join(dir, `${id}.md`), next)
@@ -659,9 +688,9 @@ export async function emptyStickyTrash(dir: string): Promise<boolean> {
 }
 
 /* ── 贴进来的图片 ──
-   正文是纯文本、底下还压着一层必须逐行对齐的镜像（见 StickyNote.vue）。
-   图片要是插进正文，那层的行高就再也对不上了 —— 所以图单独放，
-   挂在纸的底部一条托盘里，正文里只字不提。存为笔记时再转成 Markdown。 */
+   文件落在便签目录的 media/ 下，正文里写成单独一行 `![](media/xxx.png)`。
+   文件名带便签 id 前缀：删纸、清回收站都靠这个前缀把图一起收走，
+   不会碰到别的纸上同名的图。 */
 
 const MEDIA = 'media'
 
@@ -689,6 +718,9 @@ export async function addShot(
   data: Uint8Array,
   ext: string,
 ): Promise<{ ok: boolean; name?: string; shots?: string[]; error?: string }> {
+  /* 没有 id 就没有主人：写下去只会变成一堆挑不出来的孤儿文件
+     （名字形如 `-m3k9.png`），界面上也不会出现。直接拒掉。 */
+  if (!id) return { ok: false, error: '这张便签还没准备好' }
   const safeExt = /^[a-z0-9]{2,5}$/i.test(ext) ? ext.toLowerCase() : 'png'
   const mdir = path.join(dir, MEDIA)
   await fs.mkdir(mdir, { recursive: true })
@@ -753,6 +785,7 @@ export async function saveToVault(
   const meta = (await readIndex(dir)).find((m) => m.id === id)
   const shots = meta?.shots ?? []
   // 只贴了图、一个字没写，也是一张有内容的纸
+  const shotRefs = [...text.matchAll(SHOT_REF)].map((m) => m[1])
   if (!text.trim() && !shots.length) return { ok: false, error: '这张便签还是空的' }
 
   /* 便签自己打的标签跟着搬进库里。便签是速记的纸，笔记才是长期存放的地方；
@@ -766,45 +799,77 @@ export async function saveToVault(
     return { ok: false, error: `建不了「便签」目录：${String(e)}` }
   }
 
-  const firstLine = text.split(/\r?\n/).find((l) => l.trim()) ?? '便签'
+  /* 只有图的那张纸没有首行可读。别拿 `![](media/x.png)` 去当文件名 ——
+     safeName 会把那些符号全换成空格，最后得到一张叫「media x png」的笔记。 */
+  const refSet = new Set(shotRefs)
+  const firstLine =
+    text
+      .replace(SHOT_REF, '')
+      .split(/\r?\n/)
+      .find((l) => l.trim()) ?? '便签'
   const base = safeName(firstLine)
 
   /* 图片跟着搬进库的 attachments/。
      便签目录里的那份图笔记引用不了（不在库里、路径也不算相对），所以复制一份；
-     是复制不是搬走 —— 这张纸如果留着继续写，底下那条托盘不该当场裂掉。 */
-  let imgMd = ''
-  if (shots.length) {
+     是复制不是搬走 —— 这张纸如果留着继续写，纸上的图不该当场裂掉。
+     正文里的引用要**就地改写**：原来是几行字夹着一张图，搬过去还得是那个顺序。 */
+  let body = withTags(text, tags)
+  const known = new Set(shotRefs)
+  const extras = shots.filter((n) => !known.has(n))
+  let seq = 0
+
+  if (shotRefs.length || extras.length) {
     const adir = path.join(vaultRoot, 'attachments')
     try {
       await fs.mkdir(adir, { recursive: true })
     } catch (e) {
       return { ok: false, error: `建不了 attachments 目录：${String(e)}` }
     }
-    const lines: string[] = []
-    for (let i = 0; i < shots.length; i++) {
-      const src = shotPath(dir, shots[i])
-      const ext = (path.extname(shots[i]) || '.png').toLowerCase()
-      let dstName = `${base}-图${i + 1}${ext}`
+
+    /* 复制一张图，返回它在库里的新名字。图没了（用户手动清过 media）
+       就返回 null —— 由调用方决定是删掉这条引用还是跳过。 */
+    const copyOne = async (name: string): Promise<string | null> => {
+      const src = shotPath(dir, name)
+      const ext = (path.extname(name) || '.png').toLowerCase()
+      const idx = ++seq
+      let dstName = `${base}-图${idx}${ext}`
       for (let n = 2; n < 100; n++) {
         try {
           await fs.copyFile(src, path.join(adir, dstName), fs.constants.COPYFILE_EXCL)
-          break
+          return dstName
         } catch (e) {
-          const code = (e as NodeJS.ErrnoException).code
-          if (code !== 'EEXIST') {
-            /* 图没了（用户手动清过 media 目录）就跳过它，别让整次存为笔记失败 */
-            dstName = ''
-            break
-          }
-          dstName = `${base}-图${i + 1}-${n}${ext}`
+          if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return null
+          dstName = `${base}-图${idx}-${n}${ext}`
         }
       }
-      if (dstName) lines.push(`![](attachments/${dstName})`)
+      return null
     }
-    if (lines.length) imgMd = `\n\n${lines.join('\n')}`
-  }
 
-  const body = withTags(text, tags) + imgMd
+    if (shotRefs.length) {
+      let out = ''
+      let last = 0
+      for (const m of body.matchAll(SHOT_REF)) {
+        const at = m.index ?? 0
+        out += body.slice(last, at)
+        const dst = await copyOne(m[1])
+        if (dst) out += `![](attachments/${dst})`
+        last = at + m[0].length
+      }
+      out += body.slice(last)
+      body = out
+    }
+
+    /* 老便签的图只挂在记录上、正文里没有引用。
+       它们原本就是「追加在末尾」的，搬过去照旧。 */
+    if (extras.length) {
+      const lines: string[] = []
+      for (const name of extras) {
+        const dst = await copyOne(name)
+        if (dst) lines.push(`![](attachments/${dst})`)
+      }
+      if (lines.length) body = `${body.replace(/\s+$/, '')}\n\n${lines.join('\n')}`
+    }
+  }
   let name = `${base}.md`
   for (let n = 2; n < 100; n++) {
     try {

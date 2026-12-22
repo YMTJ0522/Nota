@@ -10,7 +10,7 @@
  * 用法：node scripts/make-installer-preview.mjs
  * 改了 installer.html 之后重跑一次即可。
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -89,6 +89,7 @@ const mock = `
 let out = src.replace('<script>', mock + '\n<script>')
 if (out === src) throw new Error('没找到注入点：<script>')
 out = out.replaceAll('src="../icon.png"', 'src="../build/icon.png"')
+mkdirSync(path.join(root, '.keep'), { recursive: true })
 const dst = path.join(root, '.keep', 'installer-preview.html')
 writeFileSync(dst, out)
 console.log('written:', dst, `(${(out.length / 1024).toFixed(1)} KB)`)

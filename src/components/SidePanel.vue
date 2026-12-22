@@ -21,6 +21,7 @@ import {
   Star,
   StickyNote,
   Trash2,
+  X,
 } from 'lucide-vue-next'
 import { isSettingsSection, store } from '@/store'
 import type { NavFilter, SettingsSection, TreeNode } from '@/store'
@@ -438,6 +439,28 @@ async function addRoot() {
   await store.openWorkspace()
 }
 
+/**
+ * 从最近列表里摘掉一个（× 按钮）。
+ *
+ * 只动记录，**不碰磁盘**。摘掉当前这个等于关掉这个工作区回到欢迎页：
+ * 留着它开在那儿却不在列表里，下次再点「添加文件夹」又把它加回来，
+ * 用户会觉得删了个寂寞。关之前 store 会先保存正在写的那篇。
+ */
+async function removeRoot(dir: string) {
+  if (dir === state.root) {
+    const ok = await store.closeWorkspace()
+    if (!ok) {
+      toast('当前这篇还没存好，先别移除')
+      return
+    }
+    rootMenu.value = false
+    toast('已从列表移除，文件夹和笔记都还在原处')
+    return
+  }
+  store.forgetRoot(dir)
+  toast(`已从列表移除「${tailOf(dir)}」（文件没动）`)
+}
+
 /** 就地弹出的菜单一律靠 pointerdown 收起（跟 AI 面板那两处同一个套路） */
 function onDocPointer(e: PointerEvent) {
   if (!rootMenu.value) return
@@ -488,6 +511,24 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
              收起后跟着资料栏一起缩成一条窄轨 —— 于是两栏各有一枚、
              各管自己，不会再有两枚并排、一枚收自己一枚开邻居的样子。 -->
         <span class="head-actions">
+          <!-- 关系图 / 全文搜索低频、又有快捷键，收成顶栏两枚小图标，不再占导航行 -->
+          <button
+            class="mini"
+            :class="{ on: state.graphOpen }"
+            data-role="side-graph"
+            data-tip="关系图 (Ctrl+⇧G)"
+            @click="toggleGraph"
+          >
+            <Network :size="15" :stroke-width="1.9" />
+          </button>
+          <button
+            class="mini"
+            data-role="side-search"
+            data-tip="全文搜索 (Ctrl+⇧F)"
+            @click="openSearch(true)"
+          >
+            <Search :size="15" :stroke-width="1.9" />
+          </button>
           <button
             class="mini"
             data-role="sidebar-toggle"
@@ -545,18 +586,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
           </button>
         </nav>
 
-        <nav class="nav nav-group">
-          <button
-            class="nav-item"
-            :class="{ on: state.mainView === 'note' && state.columnView === 'trash' }"
-            @click="openLibrary('trash')"
-          >
-            <span class="nav-ico"><Trash2 :size="15" :stroke-width="1.9" /></span>
-            <span class="nav-label">回收站</span>
-            <span v-if="libCounts.trash > 0" class="nav-count">{{ libCounts.trash }}</span>
-          </button>
-        </nav>
-
         <nav v-if="state.ai.enabled" class="nav nav-group">
           <button
             class="nav-item"
@@ -566,25 +595,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
             <span class="nav-ico"><Sparkles :size="15" :stroke-width="1.9" /></span>
             <span class="nav-label">AI 编写</span>
             <span v-if="state.chat.length" class="nav-count">{{ state.chat.length }}</span>
-          </button>
-        </nav>
-
-        <!-- 关系图 / 全文搜索。
-             两个都是「换一种看法」而不是「去某个地方」，所以放在一起。
-             侧栏那个搜索框只比文件名，找「我记得写过但忘了在哪篇」得走这里。 -->
-        <nav class="nav nav-group">
-          <button class="nav-item" :class="{ on: state.graphOpen }" @click="toggleGraph">
-            <span class="nav-ico"><Network :size="15" :stroke-width="1.9" /></span>
-            <span class="nav-label">关系图</span>
-            <span class="nav-count nav-key">Ctrl+⇧G</span>
-          </button>
-        </nav>
-
-        <nav class="nav nav-group">
-          <button class="nav-item" @click="openSearch(true)">
-            <span class="nav-ico"><Search :size="15" :stroke-width="1.9" /></span>
-            <span class="nav-label">全文搜索</span>
-            <span class="nav-count nav-key">Ctrl+⇧F</span>
           </button>
         </nav>
 
@@ -688,18 +698,31 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
 
           <div v-if="rootMenu" class="n-menu n-menu-inline fp-menu">
             <div class="n-menu-head"><span>文件夹</span></div>
-            <button
+            <div
               v-for="d in rootOptions"
               :key="d"
-              class="n-menu-item"
+              class="fp-row"
               :class="{ on: d === state.root }"
-              :title="d"
-              @click="pickRoot(d)"
             >
-              <Folder :size="12" :stroke-width="1.9" />
-              <span class="n-menu-name">{{ tailOf(d) }}</span>
-              <Check v-if="d === state.root" :size="12" :stroke-width="2.2" />
-            </button>
+              <button class="n-menu-item fp-item" :title="d" @click="pickRoot(d)">
+                <Folder :size="12" :stroke-width="1.9" />
+                <span class="n-menu-name">{{ tailOf(d) }}</span>
+                <Check v-if="d === state.root" :size="12" :stroke-width="2.2" />
+              </button>
+              <button
+                class="fp-del"
+                type="button"
+                :title="
+                  d === state.root
+                    ? '从列表移除并回到欢迎页（不删除文件）'
+                    : '从列表移除（不删除文件）'
+                "
+                :aria-label="`从最近列表移除 ${tailOf(d)}`"
+                @click="removeRoot(d)"
+              >
+                <X :size="12" :stroke-width="2" />
+              </button>
+            </div>
             <p v-if="rootOptions.length === 0" class="n-menu-hint">还没有打开过文件夹</p>
             <button class="n-menu-item fp-add" @click="addRoot">
               <FolderPlus :size="12" :stroke-width="1.9" />
@@ -709,6 +732,16 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
         </div>
 
         <span v-if="state.root" class="foot-sub">{{ navCounts.all }} 篇</span>
+        <!-- 回收站低频，收到底栏跟设置并排，不再占侧栏导航行 -->
+        <button
+          class="foot-btn"
+          :class="{ on: state.mainView === 'note' && state.columnView === 'trash' }"
+          data-role="foot-trash"
+          :data-tip="libCounts.trash > 0 ? `回收站（${libCounts.trash}）` : '回收站'"
+          @click="openLibrary('trash')"
+        >
+          <Trash2 :size="15" :stroke-width="1.9" />
+        </button>
         <button class="foot-btn" data-tip="设置" @click="settingsOpen = true">
           <Settings :size="16" :stroke-width="1.9" />
         </button>
@@ -1002,6 +1035,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
   color: var(--n-accent);
 }
 
+.mini.on {
+  background: color-mix(in oklab, var(--n-accent-soft) 76%, transparent);
+  color: var(--n-accent);
+}
+
 /* ── 滚动区 ── */
 .scroll {
   flex: 1;
@@ -1232,7 +1270,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
 
 /* ── 工作区选择器 ──
    跟「模型选择」同一副长相：一枚按钮 + 向上展开的菜单。
-   按钮要塞进 231px 宽的底栏，所以名字用省略号兜，篇数只留一个「N 篇」。 */
+   按钮按文件夹名「收缩到刚好包住名字」，名字太长才截断；剩余空间留给右边篇数靠右站。 */
 .foot-pick {
   position: relative;
   flex: 1;
@@ -1243,7 +1281,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   height: 28px;
   padding: 0 6px;
@@ -1279,13 +1318,64 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
    选择器得写成双类 `.n-menu.fp-menu` —— 单类压不住 menu.css 里的
    `.n-menu.n-menu-inline { top: calc(100% + 6px) }`，那个 top 会跟这里的
    bottom 同时生效，把菜单挤成一条（模型下拉就是这么坏过的）。 */
+/* 宽度跟着侧栏走：左 12px、右留 12px，右侧那枚「×」不会再探出侧栏被笔记列盖住 */
 .n-menu.fp-menu {
   top: auto;
   bottom: calc(100% + 6px);
   left: 0;
-  width: 236px;
+  width: min(236px, calc(var(--side-w, var(--n-sidebar)) - 24px));
+  min-width: 0;
   max-height: 320px;
   overflow-y: auto;
+}
+
+/* 最近文件夹的每一行：左边是选择按钮，右边是「从列表移除」的小叉。
+   行本身不接点击 —— 点叉不能顺手把文件夹也切过去。 */
+.fp-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--n-r-sm);
+  transition: background var(--n-dur) var(--n-ease);
+}
+
+.fp-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.fp-row.on {
+  background: var(--n-accent-soft);
+}
+.fp-row.on .fp-item {
+  background: transparent;
+}
+.fp-row:hover {
+  background: var(--n-accent-soft);
+}
+
+.fp-del {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--n-fg-faint);
+  opacity: 0.55;
+  transition:
+    background var(--n-dur) var(--n-ease),
+    color var(--n-dur) var(--n-ease),
+    opacity var(--n-dur) var(--n-ease);
+}
+.fp-row:hover .fp-del,
+.fp-del:focus-visible {
+  opacity: 1;
+}
+.fp-del:hover {
+  background: var(--n-danger-soft);
+  color: var(--n-danger);
 }
 
 /* 「添加文件夹…」是动作不是选项，用一条线跟上面的列表分开 */
@@ -1320,6 +1410,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
 
 .foot-btn:hover {
   background: var(--n-raised);
+  color: var(--n-accent);
+}
+
+.foot-btn.on {
+  background: var(--n-accent-soft);
   color: var(--n-accent);
 }
 

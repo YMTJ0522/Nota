@@ -22,7 +22,16 @@ export interface DesktopPrefs {
 
 export const DEFAULT_PREFS: DesktopPrefs = {
   hotkey: true,
-  openAtLogin: false,
+  /**
+   * 默认开。装完就跟着开机起来，不用人去设置里找那个开关 ——
+   * 便签和全局快捷键这两件事的前提都是「程序在跑」，程序不在，
+   * 按 Alt+N 什么也不会发生。
+   *
+   * 这里只是「想要什么」；真正写进注册表是 main.ts 的 reconcileAutoStart
+   * 干的（安装版才有意义，免安装版每次解压到临时目录，路径第二天就废了）。
+   * 用户明确关过就会写成 false，之后不再自动打开。
+   */
+  openAtLogin: true,
 }
 
 export function prefsPath(localAppData: string): string {

@@ -51,8 +51,8 @@ contextBridge.exposeInMainWorld('sticky', {
   remove: (id: string): Promise<boolean> => ipcRenderer.invoke('sticky:remove', id),
 
   /**
-   * 贴一张图上来。图不写进正文（那层镜像靠逐行对齐，插图就全歪了），
-   * 而是挂在纸底部的托盘上，正文里一个字不提；存为笔记时才转成链接。
+   * 贴一张图上来。文件写进 media/，正文里落成单独一行
+   * `![](media/xxx.png)` —— 图长在光标所在的位置上。
    */
   addShot: (
     id: string,
@@ -66,6 +66,17 @@ contextBridge.exposeInMainWorld('sticky', {
 
   /** 文件名 → nota-media:// 地址，直接给 <img src> 用 */
   shotUrl: (name: string): Promise<string> => ipcRenderer.invoke('sticky:shotUrl', name),
+
+  /**
+   * 把这张图拖出去（到桌面、到别的编辑器）。
+   *
+   * 浏览器自己的拖拽只能给 data:/http: 的 URL，资源管理器不认；能把文件
+   * 真拖出去的是主进程的 startDrag。这件事必须由主进程做，所以这里只是
+   * 把「哪个窗口、哪张图」递过去。
+   */
+  dragOut: (id: string, name: string): void => {
+    ipcRenderer.send('sticky:dragShot', id, name)
+  },
 
   /** 新窗口建好后主进程叫一声，把光标送进正文 */
   onFocus: (cb: () => void): void => {

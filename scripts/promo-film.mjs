@@ -684,7 +684,7 @@ await hold(.9, { cap: CAP.dark })
 
 /* ⑧ 关系图：点侧栏 */
 await shot({ dur: .9, cam: { x: 620, y: 300, k: 1.25 }, cursor: { x: 120, y: 420 }, ease: 'inout', cap: CAP.graph })
-await clickZoom('.nav-item', { text: '关系图', k: 2.0, dur: .75, cap: CAP.graph })
+await clickZoom('[data-role="side-graph"]', { k: 2.0, dur: .75, cap: CAP.graph })
 await sleep(700)
 /* 六个节点、九条连线围成一个网。推得太近只剩几个大圆点，推得太远又是一屏黑
    —— 2.4 倍左右，网刚好落在画面中间，周围留一圈底色。 */

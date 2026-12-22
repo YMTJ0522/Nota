@@ -102,7 +102,10 @@ export async function readSettingsFile(file: string): Promise<SettingsMap | null
  * 现在由主进程在开窗前读一次，通过启动参数交给 preload。同步读一个小 json
  * 的代价远小于一次白闪；读不到就返回 null，让渲染层退回系统偏好。
  */
-export function bootThemeOf(root: string | null, machineRoot: string | null): 'light' | 'dark' | null {
+export function bootThemeOf(
+  root: string | null,
+  machineRoot: string | null,
+): 'light' | 'dark' | 'system' | null {
   const file = settingsPathOf(root, machineRoot)
   if (!file) return null
   for (const f of [file, settingsPathOf(null, machineRoot)]) {
@@ -110,7 +113,7 @@ export function bootThemeOf(root: string | null, machineRoot: string | null): 'l
     try {
       const o = JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, unknown>
       const t = o?.['nota-theme']
-      if (t === 'light' || t === 'dark') return t
+      if (t === 'light' || t === 'dark' || t === 'system') return t
     } catch {
       /* 没有或坏了：看下一处 */
     }

@@ -86,7 +86,9 @@ try {
   await sleep(2500)
 
   const nav = (label) => evaluate(
-    `(() => { const b=[...document.querySelectorAll('.panel .nav-item')].find(x=>(x.querySelector('.nav-label')?.textContent??'').trim()==='${label}'); b?.click(); return !!b })()`,
+    label === '回收站'
+      ? `(() => { const b=document.querySelector('.foot-btn[data-role="foot-trash"]'); b?.click(); return !!b })()`
+      : `(() => { const b=[...document.querySelectorAll('.panel .nav-item')].find(x=>(x.querySelector('.nav-label')?.textContent??'').trim()==='${label}'); b?.click(); return !!b })()`,
   )
   const acts = () => evaluate(
     `JSON.stringify({ new: !!document.querySelector('.col [data-role=new-note]'), imp: !!document.querySelector('.col [data-role=import-note]'), name: document.querySelector('.col-name')?.textContent?.trim() ?? document.querySelector('.col-tab.on')?.textContent?.trim() })`,

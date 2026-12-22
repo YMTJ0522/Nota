@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nota · 优化点演示</title>
+<style>
+@font-face {
+  font-family: "NanxiXinyuanti";
+  src: url("../src/assets/fonts/nanxi-round.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ══════════ 演示页外壳 ══════════ */
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  background: #0e0e11;
+  color: #ebeae6;
+  font-family: "NanxiXinyuanti", "Inter", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 30px 26px 44px; }
+
+.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.eyebrow { font-size: 11px; letter-spacing: .14em; color: #7fae94; margin-bottom: 9px; }
+.hero h1 { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: .01em; line-height: 1.3; }
+.sub { margin: 9px 0 0; font-size: 13px; line-height: 1.75; color: #97958d; max-width: 660px; }
+.hero-meta { font-size: 11px; color: #6c6b64; padding-bottom: 4px; white-space: nowrap; }
+.hero-meta i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #6f9a82; margin-right: 6px; vertical-align: 1px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 18px; }
+.tab {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: #131318; border: 1px solid #23232b; color: #a3a199;
+  border-radius: 10px; padding: 8px 11px 8px 10px; font-size: 12.5px; line-height: 1;
+  cursor: pointer; transition: border-color .15s, color .15s, background .15s;
+}
+.tab:hover { border-color: #35353f; color: #dddcd5; }
+.tab.on { background: #1b1c22; border-color: #43584d; color: #f4f3ee; }
+.tno { font-size: 10px; letter-spacing: .06em; color: #66655f; font-family: ui-monospace, Consolas, monospace; }
+.tab.on .tno { color: #99c9ae; }
+.ttag { font-size: 9.5px; padding: 2px 6px; border-radius: 99px; background: #1f2027; color: #8c8b84; letter-spacing: .02em; }
+.ttag.must { background: rgba(205, 148, 86, .14); color: #d9a877; }
+.ttag.pre { background: rgba(150, 135, 205, .16); color: #b6a7df; }
+.ttag.opt { background: rgba(120, 150, 180, .12); color: #93afc7; }
+
+.stage-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+
+/* ══════════ 模拟窗口舞台 ══════════ */
+.stage {
+  position: relative; min-width: 0; border-radius: 18px;
+  border: 1px solid #222229;
+  background: radial-gradient(130% 100% at 50% 0%, #1a1b21 0%, #111116 58%, #0d0d11 100%);
+  overflow: hidden;
+}
+.stage::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,.024) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,.024) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(95% 75% at 50% 30%, #000 0%, transparent 82%);
+  mask-image: radial-gradient(95% 75% at 50% 30%, #000 0%, transparent 82%);
+}
+.stage-inner { position: relative; padding: 26px 24px 16px; }
+.scaler-box { position: relative; width: 100%; }
+.scaler { position: absolute; top: 0; left: 0; width: 800px; transform-origin: top left; }
+.stage-note { text-align: center; font-size: 10.5px; color: #5f5e58; margin: 13px 0 0; letter-spacing: .04em; }
+
+/* ══════════ Nota token 复刻（真实取值，供窗口与小卡片共用） ══════════ */
+.nota { font-family: "NanxiXinyuanti", "Inter", "Microsoft YaHei", system-ui, sans-serif; }
+.nota[data-theme="light"] {
+  --bg: #faf9f6; --surface: #f4f2ed; --raised: #fffefc; --sunken: #efede7;
+  --line: #e6e2da; --line-strong: #d5cfc4;
+  --fg: #2a2b28; --fg-dim: #726e67; --fg-faint: #918c81;
+  --hover: rgba(30,28,24,.045);
+  --accent-soft: color-mix(in oklab, var(--accent) 13%, var(--bg));
+  --shadow: 0 6px 24px rgba(30,28,24,.12);
+  --ok: #3f7d52;
+  --accent: var(--acc-l);
+}
+.nota[data-theme="dark"] {
+  --bg: #16161a; --surface: #1c1d21; --raised: #24252a; --sunken: #131317;
+  --line: #33343a; --line-strong: #45464d;
+  --fg: #eeedea; --fg-dim: #a3a19b; --fg-faint: #8a8882;
+  --hover: rgba(255,255,255,.05);
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--bg));
+  --shadow: 0 6px 24px rgba(0,0,0,.4);
+  --ok: #7fc196;
+  --accent: var(--acc-d);
+}
+/* 七套强调色只写主色，深浅两档与 tokens.css 一致 */
+.nota[data-accent="celadon"]  { --acc-l: oklch(49% .13 150);  --acc-d: oklch(72% .11 150); }
+.nota[data-accent="cinnabar"] { --acc-l: oklch(54% .15 30);   --acc-d: oklch(72% .125 31); }
+.nota[data-accent="indigo"]   { --acc-l: oklch(52% .14 252);  --acc-d: oklch(71% .12 252); }
+.nota[data-accent="amber"]    { --acc-l: oklch(56% .105 95);  --acc-d: oklch(78% .09 95); }
+.nota[data-accent="lagoon"]   { --acc-l: oklch(49% .075 205); --acc-d: oklch(72% .065 205); }
+.nota[data-accent="wisteria"] { --acc-l: oklch(52% .14 300);  --acc-d: oklch(71% .12 300); }
+.nota[data-accent="graphite"] { --acc-l: oklch(47% .006 260); --acc-d: oklch(72% .006 260); }
+
+/* 建议：底色随强调色温微调（只碰不搭的那一半） */
+.nota[data-tint="cool"][data-theme="light"] {
+  --bg: #f7f8fa; --surface: #f1f3f6; --raised: #fdfefe; --sunken: #eef0f3;
+  --line: #e4e7ec; --line-strong: #d3d8e0;
+  --fg: #25272b; --fg-dim: #6b7078; --fg-faint: #8b9099;
+}
+.nota[data-tint="warm"][data-theme="dark"] {
+  --bg: #181613; --surface: #1e1c18; --raised: #27241f; --sunken: #141210;
+  --line: #37322b; --line-strong: #4a443b;
+  --fg: #efede8; --fg-dim: #a8a39a; --fg-faint: #8f897f;
+}
+
+/* ══════════ 模拟应用窗口 ══════════ */
+.app {
+  position: relative; width: 800px; border-radius: 12px; overflow: hidden;
+  background: var(--bg); color: var(--fg);
+  box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px var(--line);
+  user-select: none;
+}
+.cols { display: grid; grid-template-columns: 170px 184px minmax(0, 1fr); height: 476px; }
+.pane { min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.ic { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ic.star { fill: var(--accent); stroke: none; color: var(--accent); }
+.app .pbar {
+  height: 38px; flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 0 10px; border-bottom: 1px solid var(--line);
+  color: var(--fg-dim); font-size: 11.5px; white-space: nowrap;
+}
+.app .pbar .ic { opacity: .85; }
+.pt { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: 12px; }
+.pbar .pr { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--fg-faint); }
+
+/* 侧栏 */
+.side { background: var(--sunken); border-right: 1px solid var(--line); }
+.nav { padding: 7px 6px 0; display: flex; flex-direction: column; gap: 1px; }
+.nav-item {
+  display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 7px;
+  border-radius: 6px; color: var(--fg-dim); font-size: 11.5px; white-space: nowrap;
+}
+.nav-item .cnt { margin-left: auto; font-size: 10px; color: var(--fg-faint); }
+.nav-item.on { background: var(--accent-soft); color: color-mix(in oklab, var(--accent) 78%, var(--fg)); }
+.nav-item.on .cnt { color: var(--accent); }
+.nav-sep { height: 1px; background: var(--line); margin: 6px 7px 4px; }
+.grp {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 13px 5px; font-size: 10px; color: var(--fg-faint); letter-spacing: .04em;
+}
+.grp span:last-child { font-size: 12px; line-height: 1; opacity: .8; }
+.fitem { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 13px; font-size: 11.5px; color: var(--fg-dim); }
+.side-tags { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 12px 0; }
+.foot {
+  margin-top: auto; height: 34px; flex: none; border-top: 1px solid var(--line);
+  display: flex; align-items: center; gap: 7px; padding: 0 8px; font-size: 10.5px; color: var(--fg-faint);
+}
+.ws-btn {
+  display: inline-flex; align-items: center; gap: 4px; height: 23px; padding: 0 6px;
+  border-radius: 6px; background: var(--surface); border: 1px solid var(--line);
+  color: var(--fg-dim); font-size: 10.5px;
+}
+.ws-btn .ic { width: 11px; height: 11px; }
+.foot .cnt { margin-left: auto; font-size: 10px; }
+.foot-gear { display: inline-flex; }
+.foot-gear .ic { width: 13px; height: 13px; }
+
+/* 标签 pill：默认走强调色，开启 .tag-neutral 后退成中性底 + 色点 */
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px;
+  border-radius: 999px; font-size: 9.5px; line-height: 1; white-space: nowrap;
+  background: var(--accent-soft); color: color-mix(in oklab, var(--accent) 82%, var(--fg));
+}
+.pill .dot { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--pc, var(--accent)); flex: none; }
+.app.tag-neutral .pill { background: transparent; color: var(--fg-dim); box-shadow: inset 0 0 0 1px var(--line); padding: 0 7px 0 6px; }
+.app.tag-neutral .pill .dot { display: inline-block; }
+
+/* 中栏：笔记列表 */
+.list { border-right: 1px solid var(--line); }
+.search {
+  margin: 8px 8px 4px; height: 26px; flex: none; border-radius: 6px;
+  background: var(--surface); border: 1px solid var(--line);
+  display: flex; align-items: center; gap: 6px; padding: 0 8px;
+  font-size: 10.5px; color: var(--fg-faint);
+}
+.search .ic { width: 12px; height: 12px; }
+.rows { padding: 4px 6px; display: flex; flex-direction: column; gap: 2px; }
+.row { padding: 7px 8px 8px; border-radius: 7px; }
+.row.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 20%, transparent); }
+.rt { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rt-name { font-size: 12px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rm { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--fg-faint); margin-top: 3px; }
+.rtags { display: flex; gap: 4px; margin-top: 5px; min-height: 19px; }
+
+/* 右栏：编辑区 */
+.editor .pbar { padding: 0 7px 0 12px; }
+.doc-name { color: var(--fg); font-size: 12px; flex: none; }
+.meta-full { display: flex; align-items: center; gap: 7px; margin-left: auto; min-width: 0; }
+.meta-t { font-size: 10px; color: var(--fg-faint); white-space: nowrap; }
+.save-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--fg-dim); white-space: nowrap; }
+.save-tag i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px color-mix(in oklab, var(--ok) 18%, transparent); }
+.meta-compact { display: none; margin-left: auto; position: relative; }
+.app.stats-compact .meta-full { display: none; }
+.app.stats-compact .meta-compact { display: inline-flex; }
+.meta-btn {
+  display: inline-flex; align-items: center; gap: 3px; font: inherit; font-size: 10px;
+  color: var(--fg-dim); background: transparent; border: 0; padding: 3px 4px; border-radius: 5px;
+  cursor: pointer; white-space: nowrap;
+}
+.meta-btn:hover { background: var(--hover); color: var(--fg); }
+.meta-btn .ic { width: 11px; height: 11px; opacity: .7; }
+.meta-pop {
+  display: none; position: absolute; top: 26px; right: 0; z-index: 6;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: var(--shadow); padding: 8px 10px; font-size: 10.5px; line-height: 1.7;
+  color: var(--fg-dim); white-space: nowrap;
+}
+.meta-pop.open { display: block; }
+.meta-pop b { color: var(--fg); font-weight: 600; }
+.meta-pop span { color: var(--fg-faint); font-size: 10px; }
+.vbtns { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; pointer-events: none; }
+.vb {
+  display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--fg-faint);
+}
+.vb.on { color: var(--accent); background: var(--accent-soft); }
+.theme-vb { margin-left: 2px; pointer-events: none; }
+.wctl { display: inline-flex; margin-left: 3px; color: var(--fg-faint); pointer-events: none; }
+.wctl span { width: 21px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+.wctl .ic { width: 10px; height: 10px; }
+
+.doc { flex: 1; overflow: hidden; padding: 16px 22px 18px; }
+.doc h1 { margin: 0 0 10px; font-size: 21px; font-weight: 600; line-height: 1.3; letter-spacing: .01em; color: var(--fg); }
+.doc blockquote {
+  margin: 0 0 14px; padding-left: 10px; border-left: 2px solid var(--line-strong);
+  font-size: 11.5px; line-height: 1.7; color: var(--fg-dim); font-style: italic;
+}
+.doc h2 { margin: 14px 0 7px; font-size: 13.5px; font-weight: 600; color: var(--fg); }
+.todo { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.todo li { display: flex; align-items: center; gap: 7px; font-size: 11.5px; line-height: 1.5; color: var(--fg-dim); }
+.chk {
+  width: 13px; height: 13px; flex: none; border-radius: 3px;
+  border: 1px solid var(--line-strong); display: inline-flex; align-items: center; justify-content: center;
+  color: var(--bg);
+}
+.chk.on { background: var(--accent); border-color: var(--accent); }
+.chk .ic { width: 9px; height: 9px; stroke-width: 3; }
+.chk:not(.on) .ic { display: none; }
+.callout {
+  display: flex; gap: 6px; align-items: flex-start; margin-bottom: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: 7px; padding: 7px 9px; font-size: 11px; line-height: 1.65; color: var(--fg-dim);
+}
+.callout .ic { width: 12px; height: 12px; color: var(--accent); margin-top: 2px; }
+.code {
+  margin: 0; padding: 9px 11px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px; line-height: 1.65; color: var(--fg-dim); white-space: pre; overflow: hidden;
+}
+.code .kw { color: color-mix(in oklab, var(--accent) 72%, var(--fg)); }
+.code .ty { color: var(--ok); }
+
+.app, .app .pane, .app .pbar, .app .foot, .app .pill, .app .row, .app .search, .app .callout, .app .code, .app .chk, .app .nav-item {
+  transition: background-color .28s ease, color .28s ease, border-color .28s ease, box-shadow .28s ease;
+}
+
+/* ══════════ 右侧控制面板 ══════════ */
+.controls {
+  background: #131318; border: 1px solid #23232b; border-radius: 16px;
+  padding: 20px 20px 18px; align-self: start; min-width: 0;
+}
+.panel[hidden] { display: none; }
+.kick { font-size: 10.5px; letter-spacing: .08em; color: #8fb9a0; margin-bottom: 8px; }
+.controls h2 { margin: 0 0 10px; font-size: 16.5px; font-weight: 600; letter-spacing: .01em; color: #f2f1ec; }
+.lead { margin: 0 0 15px; font-size: 12.5px; line-height: 1.8; color: #a8a69e; }
+.field-t { font-size: 10.5px; letter-spacing: .05em; color: #77766f; margin: 14px 0 8px; }
+.seg { display: inline-flex; background: #0f0f13; border: 1px solid #2a2a32; border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button {
+  border: 0; background: transparent; color: #a3a199; font-size: 12px;
+  padding: 5px 11px; border-radius: 6px; cursor: pointer; transition: background .15s, color .15s;
+}
+.seg button:hover { color: #e6e4dd; }
+.seg button.on { background: #26262e; color: #f4f3ee; }
+.os-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 11px; }
+.chip { font-size: 11px; padding: 4px 9px; border-radius: 99px; border: 1px solid #2a2a32; background: #0f0f13; color: #b9b7af; }
+.btn-ghost {
+  font-size: 11.5px; color: #cfcdc5; background: #1b1b21; border: 1px solid #2f2f39;
+  border-radius: 8px; padding: 5px 10px; cursor: pointer; transition: border-color .15s, color .15s;
+}
+.btn-ghost:hover { border-color: #4a4a57; color: #fff; }
+.btn-primary {
+  font-size: 12px; color: #10170f; background: #9fd0b3; border: 0; border-radius: 8px;
+  padding: 7px 13px; cursor: pointer; margin: 4px 0 2px; transition: background .15s;
+}
+.btn-primary:hover { background: #b2dcc2; }
+.hint {
+  margin: 12px 0 0; padding-left: 10px; border-left: 2px solid #3b4c43;
+  font-size: 12px; line-height: 1.75; color: #c9c7bf;
+}
+.note {
+  margin-top: 15px; padding: 11px 12px; border-radius: 10px;
+  background: #0f0f13; border: 1px solid #22222a;
+  font-size: 11.5px; line-height: 1.8; color: #96948c;
+}
+.note b { display: block; color: #c9c7bf; font-size: 10.5px; letter-spacing: .05em; margin-bottom: 3px; font-weight: 500; }
+.note code {
+  font-family: ui-monospace, Consolas, monospace; font-size: 10.5px;
+  background: #1b1b21; padding: 1px 4px; border-radius: 4px; color: #b7d6c3;
+}
+
+.switch {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  text-align: left; color: #e2e0d9; background: #0f0f13; border: 1px solid #2a2a32;
+  border-radius: 10px; padding: 10px 12px; cursor: pointer; margin-top: 13px;
+  transition: border-color .15s;
+}
+.switch:hover { border-color: #3a3a45; }
+.switch b { display: block; font-size: 12px; font-weight: 500; }
+.switch small { display: block; font-size: 10.5px; color: #7d7c75; margin-top: 2px; }
+.knob { width: 34px; height: 20px; flex: none; border-radius: 99px; background: #2b2b34; position: relative; transition: background .2s; }
+.knob::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: #8e8d86; transition: left .2s, background .2s;
+}
+.switch.on { border-color: #3c5548; }
+.switch.on .knob { background: #2f5a46; }
+.switch.on .knob::after { left: 16px; background: #ecf5ef; }
+
+/* 强调色小圆点 */
+.swatches { display: flex; flex-wrap: wrap; gap: 9px; }
+.sw {
+  width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); transition: transform .15s, box-shadow .15s;
+}
+.sw:hover { transform: scale(1.1); }
+.sw.on { box-shadow: 0 0 0 2px #131318, 0 0 0 4px #d2d0c7; }
+
+/* 色温对比小卡 */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 13px; }
+.tile-wrap { min-width: 0; }
+.tile {
+  height: 96px; border-radius: 10px; padding: 10px 11px; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+  transition: background-color .28s ease, border-color .28s ease, color .28s ease;
+}
+.tk { font-size: 9px; letter-spacing: .08em; color: var(--fg-faint); }
+.tl { display: flex; align-items: baseline; gap: 7px; }
+.tl b { font-size: 13px; font-weight: 600; color: var(--fg); letter-spacing: .01em; }
+.tlink { font-size: 11px; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.tpill {
+  display: inline-block; font-size: 9.5px; line-height: 1; padding: 3px 7px; border-radius: 99px;
+  background: var(--accent-soft); color: color-mix(in oklab, var(--accent) 82%, var(--fg));
+  margin-right: 4px;
+}
+.tcap { margin: 6px 0 0; font-size: 10.5px; line-height: 1.5; color: #8b8a83; }
+
+/* 窗口记忆：迷你桌面 */
+.desk {
+  position: relative; height: 134px; margin-top: 13px; border-radius: 12px;
+  border: 1px solid #23232b; background: radial-gradient(120% 120% at 50% 0%, #1b1c23 0%, #111116 72%);
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.desk::before { content: "桌面"; position: absolute; left: 10px; top: 8px; font-size: 9.5px; letter-spacing: .08em; color: #5c5b56; }
+.desk-win {
+  height: 78px; min-width: 92px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, #2a2c34, #1d1f26); border: 1px solid #3c404d;
+  box-shadow: 0 10px 26px rgba(0,0,0,.45);
+  transition: width .35s cubic-bezier(.22,1,.36,1);
+}
+.desk-win span { font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: #b9bcc7; white-space: nowrap; }
+.range-row { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; font-size: 11.5px; color: #a8a69e; }
+.range-row label { flex: none; }
+.range-row input[type="range"] { flex: 1; min-width: 0; accent-color: #8fc4a4; }
+.mono { flex: none; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #d5d3cb; }
+
+/* 旧截图卡片 */
+.old-shot { position: relative; margin: 0 0 4px; border-radius: 10px; overflow: hidden; border: 1px solid #2a2a32; background: #0f0f13; }
+.old-shot img { display: block; width: 100%; height: auto; opacity: .9; }
+.old-shot::after {
+  content: "11-06 旧版"; position: absolute; top: 9px; right: 9px;
+  background: rgba(224,122,104,.92); color: #1c0d0b; font-size: 9.5px; padding: 2px 6px; border-radius: 4px;
+}
+.old-shot figcaption { padding: 6px 9px; border-top: 1px solid #23232b; font-size: 10px; color: #7c7b74; font-family: ui-monospace, Consolas, monospace; }
+
+.foot-note { margin-top: 26px; text-align: center; font-size: 10.5px; color: #55544f; letter-spacing: .04em; }
+
+/* ══════════ 响应式 ══════════ */
+@media (max-width: 1220px) {
+  .stage-grid { grid-template-columns: 1fr; }
+  .controls { max-width: none; }
+  .tiles { max-width: 360px; }
+}
+@media (max-width: 640px) {
+  .wrap { padding: 20px 14px 32px; }
+  .stage-inner { padding: 16px 12px 12px; }
+  .hero h1 { font-size: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- 图标 sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13h4l1.5 2.5h5L16 13h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 3.5l1.6 4.4L17 9.5l-4.4 1.6L11 15.5l-1.6-4.4L5 9.5l4.4-1.6z"/><path d="M18.2 14.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h4L19.5 8.5l-4-4L4.5 15.5z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M12 4.5v15"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.3 6 12 6s9.2 6 9.2 6-3.5 6-9.2 6S2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-caret" viewBox="0 0 24 24"><path d="M7 9.5l5 5 5-5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v15.5H6.5A1.5 1.5 0 0 1 5 18z"/><path d="M5 17.5h14"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-sq" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="1.6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9.5h14M5 14.5h14M10 4.5L8 19.5M16 4.5l-2 15"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <div class="eyebrow">NOTA 3.9.16 · 体验打磨提案</div>
+      <h1>还有 6 处值得再收一收</h1>
+      <p class="sub">中间的模拟窗口用的是 Nota 真实的 token 和 3.9.16 的三栏结构。点上面的议题切换，右侧面板里每个开关都能现场对比「现状」和「建议」。</p>
+    </div>
+    <div class="hero-meta"><i></i>界面示意，不是产品截图</div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="优化议题">
+    <button type="button" class="tab on" data-issue="1"><span class="tno">01</span><span class="tname">主题跟随系统</span><span class="ttag must">必做</span></button>
+    <button type="button" class="tab" data-issue="2"><span class="tno">02</span><span class="tname">强调色 × 纸底色温</span><span class="ttag">建议</span></button>
+    <button type="button" class="tab" data-issue="3"><span class="tno">03</span><span class="tname">标签不穿强调色</span><span class="ttag">建议</span></button>
+    <button type="button" class="tab" data-issue="4"><span class="tno">04</span><span class="tname">顶栏统计收进气泡</span><span class="ttag opt">可选</span></button>
+    <button type="button" class="tab" data-issue="5"><span class="tno">05</span><span class="tname">记住窗口尺寸位置</span><span class="ttag">建议</span></button>
+    <button type="button" class="tab" data-issue="6"><span class="tno">06</span><span class="tname">官网截图过时</span><span class="ttag pre">发布前</span></button>
+  </nav>
+
+  <main class="stage-grid">
+    <section class="stage" aria-label="Nota 界面模拟">
+      <div class="stage-inner">
+        <div class="scaler-box" id="scalerBox">
+          <div class="scaler" id="scaler">
+            <div class="app nota" id="appWin" data-theme="light" data-accent="indigo" data-tint="none">
+            <div class="cols">
+
+              <!-- ── 左：资料库侧栏 ── -->
+              <aside class="pane side">
+                <div class="pbar">
+                  <span class="pt"><svg class="ic"><use href="#i-book"/></svg>资料库</span>
+                  <span class="pr"><svg class="ic"><use href="#i-panel"/></svg></span>
+                </div>
+                <nav class="nav">
+                  <div class="nav-item on"><svg class="ic"><use href="#i-grid"/></svg><span>所有笔记</span><span class="cnt">3</span></div>
+                  <div class="nav-item"><svg class="ic"><use href="#i-clock"/></svg><span>最近编辑</span><span class="cnt">3</span></div>
+                  <div class="nav-item"><svg class="ic star"><use href="#i-star"/></svg><span>收藏</span><span class="cnt">2</span></div>
+                  <div class="nav-item"><svg class="ic"><use href="#i-inbox"/></svg><span>未归类</span><span class="cnt">1</span></div>
+                </nav>
+                <div class="nav-sep"></div>
+                <nav class="nav" style="padding-top:3px">
+                  <div class="nav-item"><svg class="ic"><use href="#i-folder"/></svg><span>素材库</span><span class="cnt">1</span></div>
+                  <div class="nav-item"><svg class="ic"><use href="#i-spark"/></svg><span>AI 编写</span></div>
+                </nav>
+                <div class="grp"><span>文件夹</span><span>＋</span></div>
+                <div class="fitem"><svg class="ic"><use href="#i-folder"/></svg>2026 手记</div>
+                <div class="grp"><span>标签</span><span>＋</span></div>
+                <div class="side-tags">
+                  <span class="pill"><i class="dot" style="--pc:var(--accent)"></i>手记 1</span>
+                  <span class="pill"><i class="dot" style="--pc:#7f9fe0"></i>阅读 1</span>
+                </div>
+                <div class="foot">
+                  <span class="ws-btn"><svg class="ic"><use href="#i-folder"/></svg>ws ⌄</span>
+                  <span class="cnt">3 篇</span>
+                  <span class="foot-gear"><svg class="ic"><use href="#i-gear"/></svg></span>
+                </div>
+              </aside>
+
+              <!-- ── 中：笔记列表 ── -->
+              <section class="pane list">
+                <div class="pbar">
+                  <span class="pt"><svg class="ic"><use href="#i-book"/></svg>笔记 <span style="color:var(--fg-faint);font-size:10.5px">3</span></span>
+                  <span class="pr"><svg class="ic"><use href="#i-panel"/></svg></span>
+                </div>
+                <div class="search"><svg class="ic"><use href="#i-search"/></svg>在笔记中筛选…</div>
+                <div class="rows">
+                  <div class="row on">
+                    <div class="rt"><span class="rt-name">一周手记</span><svg class="ic star"><use href="#i-star"/></svg></div>
+                    <div class="rm"><span>根目录</span><span>20:07</span></div>
+                    <div class="rtags"><span class="pill"><i class="dot" style="--pc:var(--accent)"></i>手记</span></div>
+                  </div>
+                  <div class="row">
+                    <div class="rt"><span class="rt-name">读书笔记</span></div>
+                    <div class="rm"><span>根目录</span><span>2 天前</span></div>
+                    <div class="rtags"><span class="pill"><i class="dot" style="--pc:#7f9fe0"></i>阅读</span></div>
+                  </div>
+                  <div class="row">
+                    <div class="rt"><span class="rt-name">待办</span><svg class="ic star"><use href="#i-star"/></svg></div>
+                    <div class="rm"><span>未打标签</span><span>19:07</span></div>
+                    <div class="rtags"></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ── 右：编辑器 ── -->
+              <section class="pane editor">
+                <div class="pbar">
+                  <span class="doc-name">一周手记</span>
+                  <span class="meta-full">
+                    <span class="meta-t">209 字 · 576 字符 · 48 行</span>
+                    <span class="save-tag"><i></i>已保存</span>
+                  </span>
+                  <span class="meta-compact">
+                    <button type="button" class="meta-btn" id="metaBtn" title="查看完整统计">已保存 · 209 字 <svg class="ic"><use href="#i-caret"/></svg></button>
+                    <div class="meta-pop" id="metaPop"><b>209 字</b> · 576 字符 · 48 行<br><span>约 4 分钟读完</span></div>
+                  </span>
+                  <span class="vbtns">
+                    <span class="vb on"><svg class="ic"><use href="#i-edit"/></svg></span>
+                    <span class="vb"><svg class="ic"><use href="#i-columns"/></svg></span>
+                    <span class="vb"><svg class="ic"><use href="#i-eye"/></svg></span>
+                  </span>
+                  <span class="vb theme-vb"><svg class="ic"><use href="#i-sun"/></svg></span>
+                  <span class="wctl">
+                    <span><svg class="ic"><use href="#i-min"/></svg></span>
+                    <span><svg class="ic"><use href="#i-sq"/></svg></span>
+                    <span><svg class="ic"><use href="#i-x"/></svg></span>
+                  </span>
+                </div>
+                <article class="doc">
+                  <h1>一周手记</h1>
+                  <blockquote>「把想法写下来，它们才会长成东西。」</blockquote>
+                  <h2>这周做了什么</h2>
+                  <ul class="todo">
+                    <li><span class="chk on"><svg class="ic"><use href="#i-check"/></svg></span>把资料库迁到本地目录</li>
+                    <li><span class="chk on"><svg class="ic"><use href="#i-check"/></svg></span>给编辑器补上代码块行号</li>
+                    <li><span class="chk"><svg class="ic"><use href="#i-check"/></svg></span>整理读书笔记的双链</li>
+                  </ul>
+                  <div class="callout">
+                    <svg class="ic"><use href="#i-spark"/></svg>
+                    <span>小技巧：围栏后面写 <code style="font-family:ui-monospace,Consolas,monospace;color:var(--fg)">line-numbers</code> 就会显示行号，写 <code style="font-family:ui-monospace,Consolas,monospace;color:var(--fg)">{2}</code> 还能高亮某一行。</span>
+                  </div>
+<pre class="code"><span class="kw">export interface</span> <span class="ty">Note</span> {
+  path: string
+  tags: string[]
+  updatedAt: number
+}</pre>
+                </article>
+              </section>
+            </div>
+
+            </div>
+          </div>
+        </div>
+        <p class="stage-note">模拟界面 · 基于 Nota 3.9.16 真实 token 与三栏结构绘制</p>
+      </div>
+    </section>
+
+    <!-- ══════════ 右侧：每个议题的控件与说明 ══════════ -->
+    <aside class="controls" id="controls">
+
+      <!-- 01 主题跟随系统 -->
+      <div class="panel" data-issue="1">
+        <div class="kick">01 · 主题配色</div>
+        <h2>主题跟随系统</h2>
+        <p class="lead">首次启动会读一次系统外观，之后就把用户的选择固定下来。傍晚 Windows 自动切进夜间模式时，应用不会跟着变。</p>
+        <div class="field-t">应用的外观模式</div>
+        <div class="seg" role="group" aria-label="应用的外观模式">
+          <button type="button" data-action="themeMode" data-val="light">浅色</button>
+          <button type="button" data-action="themeMode" data-val="dark">深色</button>
+          <button type="button" data-action="themeMode" data-val="system">跟随系统</button>
+        </div>
+        <div class="os-row">
+          <span class="chip" id="osChip">系统外观：浅色</span>
+          <button type="button" class="btn-ghost" data-action="osToggle">模拟系统切到深色</button>
+        </div>
+        <p class="hint" id="themeHint"></p>
+        <div class="note">
+          <b>实现要点</b>
+          主进程用 <code>nativeTheme.themeSource</code> 同步三态；窗口的 <code>backgroundColor</code> 跟着改，避免启动第一帧闪白；便签窗口保持浅色纸张，不跟深色走。
+        </div>
+      </div>
+
+      <!-- 02 强调色 × 纸底色温 -->
+      <div class="panel" data-issue="2" hidden>
+        <div class="kick">02 · 主题配色</div>
+        <h2>强调色 × 纸底色温</h2>
+        <p class="lead">七套强调色共用同一张暖米纸。青瓷、朱砂、琥珀压上去很顺；换成靛蓝、湖蓝、紫藤这类冷色，暖底会把冷色衬得发灰。反过来，暖色放在偏蓝的深底上，也像贴在冷玻璃上的暖贴。</p>
+        <div class="field-t">强调色</div>
+        <div class="swatches" id="swatches">
+          <button type="button" class="sw" data-acc="celadon" title="青瓷"></button>
+          <button type="button" class="sw" data-acc="cinnabar" title="朱砂"></button>
+          <button type="button" class="sw" data-acc="indigo" title="靛蓝"></button>
+          <button type="button" class="sw" data-acc="amber" title="琥珀"></button>
+          <button type="button" class="sw" data-acc="lagoon" title="湖蓝"></button>
+          <button type="button" class="sw" data-acc="wisteria" title="紫藤"></button>
+          <button type="button" class="sw" data-acc="graphite" title="石墨"></button>
+        </div>
+        <button type="button" class="switch" data-switch="accentTint">
+          <span><b>按色温微调纸底</b><small>只影响不搭的那一半组合</small></span>
+          <span class="knob"></span>
+        </button>
+        <div class="tiles">
+          <div class="tile-wrap">
+            <div class="tile nota" id="tileA" data-theme="light" data-accent="indigo" data-tint="none">
+              <span class="tk">现状</span>
+              <div class="tl"><b>正文 Aa</b><span class="tlink">链接</span></div>
+              <div><span class="tpill">选中</span><span class="tpill">标签</span></div>
+            </div>
+            <p class="tcap" id="capA"></p>
+          </div>
+          <div class="tile-wrap">
+            <div class="tile nota" id="tileB" data-theme="light" data-accent="indigo" data-tint="cool">
+              <span class="tk">建议</span>
+              <div class="tl"><b>正文 Aa</b><span class="tlink">链接</span></div>
+              <div><span class="tpill">选中</span><span class="tpill">标签</span></div>
+            </div>
+            <p class="tcap" id="capB"></p>
+          </div>
+        </div>
+        <p class="hint" id="tintHint"></p>
+        <div class="note">
+          <b>实现要点</b>
+          不加用户开关，只在 <code>tokens.css</code> 里按 <code>data-accent</code> 覆盖 4–5 个底色变量：冷色在浅色下把纸收成中性冷白（约 #f7f8fa），暖色在深色下把底暖 2–3 度（约 #181613）。中性色（青瓷、石墨）不动。
+        </div>
+      </div>
+
+      <!-- 03 标签不穿强调色 -->
+      <div class="panel" data-issue="3" hidden>
+        <div class="kick">03 · 界面层级</div>
+        <h2>标签不该穿强调色</h2>
+        <p class="lead">现在选中行底、标签 pill、星标、勾选、链接、按钮全是同一抹强调色。强调色本来只说明「当前在哪、哪里能点」，标签也穿同一件衣服，一眼分不清「选中」和「分类」。</p>
+        <button type="button" class="switch" data-switch="tagNeutral">
+          <span><b>标签改为中性底 + 色点</b><small>强调色只留给交互态</small></span>
+          <span class="knob"></span>
+        </button>
+        <p class="hint" id="tagHint"></p>
+        <div class="note">
+          <b>实现要点</b>
+          只动 <code>NoteListView.vue</code> 的 <code>.nl-tag</code> 和侧栏标签 pill：底色改 <code>--n-hover</code>、内描边 <code>--n-line</code>，前面加一枚 6px 色点；选中行、勾选、链接保持不动。
+        </div>
+      </div>
+
+      <!-- 04 顶栏统计收进气泡 -->
+      <div class="panel" data-issue="4" hidden>
+        <div class="kick">04 · 顶栏</div>
+        <h2>统计信息收进气泡</h2>
+        <p class="lead">「209 字 · 576 字符 · 48 行」加上「已保存」、三枚视图按钮、主题按钮和窗口控制，全挤在 38px 高的一行里。窄窗口下已经在用媒体查询偷偷收文案。</p>
+        <button type="button" class="switch" data-switch="statsCompact">
+          <span><b>只留「已保存 · 209 字」</b><small>点开弹出完整统计</small></span>
+          <span class="knob"></span>
+        </button>
+        <p class="hint" id="statsHint"></p>
+        <div class="note">
+          <b>实现要点</b>
+          顶行右侧常态只留保存状态和字数；字符数、行数、预计阅读时间放进点击气泡。窄窗口那段媒体查询也能顺手删掉。
+        </div>
+      </div>
+
+      <!-- 05 记住窗口尺寸位置 -->
+      <div class="panel" data-issue="5" hidden>
+        <div class="kick">05 · 桌面行为</div>
+        <h2>记住窗口大小与位置</h2>
+        <p class="lead">主进程里没有读写窗口 bounds（边界）的代码。每次启动都回到 1180 × 760 的默认尺寸和居中位置；对三栏应用来说这个宽度偏窄，正文栏只剩五百来像素。</p>
+        <div class="desk" aria-hidden="true">
+          <div class="desk-win" id="deskWin"><span id="deskWLabel">1280 × 760</span></div>
+        </div>
+        <div class="range-row">
+          <label for="wRange">窗口宽度</label>
+          <input type="range" id="wRange" min="960" max="1500" step="20" value="1280">
+          <span class="mono" id="wVal">1280 px</span>
+        </div>
+        <button type="button" class="btn-primary" data-action="restart">模拟重启应用</button>
+        <button type="button" class="switch" data-switch="remember">
+          <span><b>记住尺寸与位置</b><small>关掉就是现在的行为</small></span>
+          <span class="knob"></span>
+        </button>
+        <p class="hint" id="winHint"></p>
+        <div class="note">
+          <b>实现要点</b>
+          正常退出时写 <code>getBounds()</code> + <code>isMaximized()</code>；下次启动先校验矩形还在当前显示器范围内（多屏、缩放变动时），再决定用不用。
+        </div>
+      </div>
+
+      <!-- 06 官网截图过时 -->
+      <div class="panel" data-issue="6" hidden>
+        <div class="kick">06 · 发布前</div>
+        <h2>官网截图还是旧的</h2>
+        <p class="lead">site/shots/ 的 6 张图与 README 引用的 docs 截图，全部截于 11 月 6 日之前：满侧栏、旧入口、旧底栏。3.9.16 已经做了侧栏减法，官网却还在展示一个已经不存在的界面。</p>
+        <figure class="old-shot">
+          <img src="../site/shots/hero.png" alt="官网当前使用的旧版截图">
+          <figcaption>site/shots/hero.png · 截于 11-06</figcaption>
+        </figure>
+        <div class="note">
+          <b>发布前顺手做</b>
+          跑一遍 <code>node scripts/site-shots.mjs</code> 重拍 6 张官网图，再用新界面替换 README 里的 docs 截图。
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <p class="foot-note">基于 Nota 3.9.16 的实际 token 与界面结构绘制 · 仅作方案演示，不修改任何产品文件</p>
+</div>
+
+<script>
+(function () {
+  const ACCENTS = {
+    celadon:  { label: '青瓷', l: 'oklch(49% .13 150)',  d: 'oklch(72% .11 150)',  temp: 'neutral' },
+    cinnabar: { label: '朱砂', l: 'oklch(54% .15 30)',   d: 'oklch(72% .125 31)',  temp: 'warm' },
+    indigo:   { label: '靛蓝', l: 'oklch(52% .14 252)',  d: 'oklch(71% .12 252)',  temp: 'cool' },
+    amber:    { label: '琥珀', l: 'oklch(56% .105 95)',  d: 'oklch(78% .09 95)',   temp: 'warm' },
+    lagoon:   { label: '湖蓝', l: 'oklch(49% .075 205)', d: 'oklch(72% .065 205)', temp: 'cool' },
+    wisteria: { label: '紫藤', l: 'oklch(52% .14 300)',  d: 'oklch(71% .12 300)',  temp: 'cool' },
+    graphite: { label: '石墨', l: 'oklch(47% .006 260)', d: 'oklch(72% .006 260)', temp: 'neutral' }
+  };
+
+  const state = {
+    issue: 1,
+    themeMode: 'light',   // light | dark | system
+    osTheme: 'light',
+    accent: 'indigo',
+    accentTint: false,
+    tagNeutral: false,
+    statsCompact: false,
+    metaOpen: false,
+    remember: false,
+    winW: 1280,
+    lastRestart: null
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  const appWin = $('#appWin');
+  const tileA = $('#tileA');
+  const tileB = $('#tileB');
+  const metaPop = $('#metaPop');
+  const wRange = $('#wRange');
+  const swatches = $$('.sw');
+
+  function effTheme() {
+    return state.themeMode === 'system' ? state.osTheme : state.themeMode;
+  }
+
+  function effTint() {
+    if (!state.accentTint) return 'none';
+    return ACCENTS[state.accent].temp;
+  }
+
+  function renderTabs() {
+    $$('#tabs .tab').forEach((b) => b.classList.toggle('on', Number(b.dataset.issue) === state.issue));
+  }
+
+  function renderPanels() {
+    $$('.panel').forEach((p) => { p.hidden = Number(p.dataset.issue) !== state.issue; });
+  }
+
+  function renderApp() {
+    const theme = effTheme();
+    appWin.dataset.theme = theme;
+    appWin.dataset.accent = state.accent;
+    appWin.dataset.tint = effTint();
+    appWin.classList.toggle('tag-neutral', state.tagNeutral);
+    appWin.classList.toggle('stats-compact', state.statsCompact);
+    metaPop.classList.toggle('open', state.statsCompact && state.metaOpen);
+  }
+
+  function renderControls() {
+    const theme = effTheme();
+
+    // 01 外观模式
+    $$('[data-action="themeMode"]').forEach((b) => b.classList.toggle('on', b.dataset.val === state.themeMode));
+    const osChip = $('#osChip');
+    osChip.textContent = '系统外观：' + (state.osTheme === 'dark' ? '深色' : '浅色');
+    const osBtn = $('[data-action="osToggle"]');
+    osBtn.textContent = state.osTheme === 'dark' ? '模拟系统切回浅色' : '模拟系统切到深色';
+    $('#themeHint').textContent = state.themeMode === 'system'
+      ? '建议行为：系统切到深色，应用跟着一起变；切回浅色也一样。切到「浅色」或「深色」时，应用保持用户手选的那一个。'
+      : '现状：系统外观怎么切都不会影响应用 —— 选「跟随系统」，再点上面的「模拟系统切到深色」试试。';
+
+    // 02 强调色与色温
+    swatches.forEach((b) => {
+      const id = b.dataset.acc;
+      b.style.background = ACCENTS[id][theme === 'dark' ? 'd' : 'l'];
+      b.classList.toggle('on', state.accent === id);
+      b.setAttribute('aria-label', ACCENTS[id].label);
+      b.title = ACCENTS[id].label;
+    });
+
+    const temp = ACCENTS[state.accent].temp;
+    const label = ACCENTS[state.accent].label;
+    for (const [el, tint] of [[tileA, 'none'], [tileB, temp]]) {
+      el.dataset.theme = theme;
+      el.dataset.accent = state.accent;
+      el.dataset.tint = tint;
+    }
+    $('#capA').textContent = (theme === 'light' ? '暖纸' : '偏蓝深底') + ' × ' + label;
+    let capB;
+    if (temp === 'neutral') capB = '中性色：两格一致';
+    else if (temp === 'cool' && theme === 'light') capB = '建议：纸底收成中性冷白';
+    else if (temp === 'warm' && theme === 'dark') capB = '建议：深底暖 2–3 度';
+    else capB = '此组合本来就协调';
+    $('#capB').textContent = capB;
+
+    let tintHint;
+    if (temp === 'neutral') {
+      tintHint = label + '是中性色，跟暖纸、冷底都不冲突 —— 两格看起来一样是正常的，不需要调。';
+    } else if (temp === 'cool' && theme === 'light') {
+      tintHint = state.accentTint
+        ? '已应用：浅色纸从暖米 #faf9f6 收成中性冷白 #f7f8fa，' + label + '不再发灰。'
+        : '现状：暖米底配' + label + '，冷色被衬得发灰。右格是建议后的冷调纸；打开开关，中间的窗口也会跟着变。';
+    } else if (temp === 'warm' && theme === 'dark') {
+      tintHint = state.accentTint
+        ? '已应用：深底从偏蓝的 #16161a 暖到 #181613，' + label + '不再像贴在冷玻璃上。'
+        : '现状：偏蓝深底配' + label + '，暖色像浮在表面。右格是建议后的暖黑底；打开开关，中间的窗口也会跟着变。';
+    } else {
+      tintHint = '这个组合本来就协调（' + (theme === 'light' ? '暖纸配暖色' : '冷底配冷色') + '），建议规则只对不搭的那一半生效。';
+    }
+    $('#tintHint').textContent = tintHint;
+
+    // 03 标签
+    $('#tagHint').textContent = state.tagNeutral
+      ? '建议：标签退成中性小丸，只留一枚色点；现在整屏唯一带强调色底的只剩选中行。'
+      : '现状：中间栏里，选中的「一周手记」和它下面的「手记」标签是同一片绿。';
+
+    // 04 顶栏
+    $('#statsHint').textContent = state.statsCompact
+      ? '建议：顶栏只留「已保存 · 209 字」，点它展开完整统计。'
+      : '现状：字数、字符数、行数、保存状态四项平铺在标题后面，旁边还有视图按钮和窗口控制。';
+
+    // 05 窗口记忆
+    const deskWin = $('#deskWin');
+    const pct = 24 + ((state.winW - 960) / 540) * 70;
+    deskWin.style.width = pct + '%';
+    $('#deskWLabel').textContent = state.winW + ' × 760';
+    $('#wVal').textContent = state.winW + ' px';
+    wRange.value = String(state.winW);
+    let winHint;
+    if (!state.lastRestart) {
+      winHint = '拖动滑块把窗口拉到别的宽度，再点「模拟重启应用」—— 现在它会忘掉。';
+    } else if (state.lastRestart.kept) {
+      winHint = '已记住：重启前 ' + state.lastRestart.before + ' px → 重启后 ' + state.lastRestart.after + ' px，尺寸与位置都保留。';
+    } else {
+      winHint = '未记住：重启前 ' + state.lastRestart.before + ' px → 重启后 ' + state.lastRestart.after + ' px，回到默认 1180 × 760 居中。';
+    }
+    $('#winHint').textContent = winHint;
+
+    // 开关态
+    $$('[data-switch]').forEach((el) => {
+      const key = el.dataset.switch;
+      const on = !!state[key];
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-checked', String(on));
+    });
+  }
+
+  function renderDeskOnly() {
+    const pct = 24 + ((state.winW - 960) / 540) * 70;
+    $('#deskWin').style.width = pct + '%';
+    $('#deskWLabel').textContent = state.winW + ' × 760';
+    $('#wVal').textContent = state.winW + ' px';
+    let winHint;
+    if (!state.lastRestart) {
+      winHint = '拖动滑块把窗口拉到别的宽度，再点「模拟重启应用」—— 现在它会忘掉。';
+    } else if (state.lastRestart.kept) {
+      winHint = '已记住：重启前 ' + state.lastRestart.before + ' px → 重启后 ' + state.lastRestart.after + ' px，尺寸与位置都保留。';
+    } else {
+      winHint = '未记住：重启前 ' + state.lastRestart.before + ' px → 重启后 ' + state.lastRestart.after + ' px，回到默认 1180 × 760 居中。';
+    }
+    $('#winHint').textContent = winHint;
+  }
+
+  function fitStage() {
+    const box = $('#scalerBox');
+    const scaler = $('#scaler');
+    if (!box || !scaler) return;
+    const avail = box.clientWidth;
+    if (!avail) return;
+    const scale = Math.min(1, avail / 800);
+    scaler.style.transform = 'scale(' + scale + ')';
+    box.style.height = Math.round(appWin.offsetHeight * scale) + 'px';
+  }
+
+  function render() {
+    renderTabs();
+    renderPanels();
+    renderApp();
+    renderControls();
+    fitStage();
+  }
+
+  document.addEventListener('click', (e) => {
+    const tab = e.target.closest('#tabs .tab');
+    if (tab) {
+      state.issue = Number(tab.dataset.issue);
+      render();
+      return;
+    }
+
+    const accBtn = e.target.closest('.sw');
+    if (accBtn) {
+      state.accent = accBtn.dataset.acc;
+      render();
+      return;
+    }
+
+    const sw = e.target.closest('[data-switch]');
+    if (sw) {
+      const key = sw.dataset.switch;
+      state[key] = !state[key];
+      if (key === 'statsCompact' && !state.statsCompact) state.metaOpen = false;
+      render();
+      return;
+    }
+
+    const act = e.target.closest('[data-action]');
+    if (act) {
+      const a = act.dataset.action;
+      if (a === 'themeMode') {
+        state.themeMode = act.dataset.val;
+      } else if (a === 'osToggle') {
+        state.osTheme = state.osTheme === 'dark' ? 'light' : 'dark';
+      } else if (a === 'restart') {
+        const before = state.winW;
+        if (!state.remember) state.winW = 1180;
+        state.lastRestart = { before: before, after: state.winW, kept: state.remember };
+      }
+      render();
+      return;
+    }
+
+    if (e.target.closest('#metaBtn')) {
+      if (state.statsCompact) {
+        state.metaOpen = !state.metaOpen;
+        metaPop.classList.toggle('open', state.metaOpen);
+      }
+      return;
+    }
+
+    if (!e.target.closest('.meta-compact')) {
+      state.metaOpen = false;
+      metaPop.classList.remove('open');
+    }
+  });
+
+  wRange.addEventListener('input', (e) => {
+    state.winW = Number(e.target.value);
+    state.lastRestart = null;
+    renderDeskOnly();
+  });
+
+  window.addEventListener('resize', fitStage);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitStage);
+  window.addEventListener('load', fitStage);
+
+  render();
+})();
+</script>
+</body>
+</html>

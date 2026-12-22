@@ -1499,12 +1499,11 @@ function onTagRequest(e: Event) {
     userEvent: 'input.insert',
   })
   window.dispatchEvent(new CustomEvent('nota:toast', { detail: `已加上标签 #${tag}` }))
-  // 标签虽然只是在正文里加了一行，但侧栏那份标签清单是从目录树读出来的。
-  // 等这一笔落盘（自动保存 600ms 防抖）后重读一次树，不然新标签要等到
-  // 下次开关工作区才在侧栏出现 —— 加了却看不见，等于没加。
-  window.setTimeout(() => {
-    void store.saveNote({ silent: true }).then(() => store.refreshTree())
-  }, 700)
+  /* 标签虽然只是在正文里加了一行，但侧栏那份标签清单是从目录树读出来的。
+     dispatch 之后 draft 已经是新内容了（onDocChanged 是同步的），这里直接
+     落盘再重读树。以前等 700ms 让自动保存先写，问题是那 600ms 里侧栏读到的
+     还是旧文件 —— 标签加上了却看不见，只能等下次开关工作区才冒出来。 */
+  void store.saveNote({ silent: true }).then(() => store.refreshTree())
 }
 
 /** 把标签并进 frontmatter。返回原文表示「已经有了」 */

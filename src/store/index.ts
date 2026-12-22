@@ -48,6 +48,8 @@ export type MainView = 'note' | 'ai'
 /** 强调色板。id 直接写进 <html data-accent>，与 tokens.css 里的选择器一一对应 */
 export type AccentName =
   | 'celadon' | 'cinnabar' | 'indigo' | 'amber' | 'lagoon' | 'wisteria' | 'graphite'
+/** 主题模式：浅色 / 深色 / 跟随系统。state.theme 始终是解析后的实际值 */
+export type ThemeMode = 'light' | 'dark' | 'system'
 
 /* ── 外观偏好 ──
    全部落到 <html> 的 data 属性或 CSS 变量上，改一次全局生效，
@@ -204,7 +206,10 @@ interface State {
   draft: string
   savedDraft: string
   loading: boolean
+  /** 解析后的实际主题（'light' | 'dark'），组件只需要看这个 */
   theme: 'light' | 'dark'
+  /** 用户选的模式；可能是 'system'，此时 theme 跟着系统走 */
+  themeMode: ThemeMode
   expanded: Record<string, boolean>
   renaming: string | null
   /** 保存状态：给顶栏做「保存中…／已保存」的反馈 */
@@ -380,6 +385,7 @@ const state = reactive<State>({
   savedDraft: '',
   loading: false,
   theme: 'light',
+  themeMode: 'light',
   expanded: {},
   renaming: null,
   saving: false,
@@ -549,7 +555,7 @@ const allTags = computed(() => {
 /* ── 动作 ── */
 
 async function openWorkspace() {
-  const dir = await window.api.pickWorkspace()
+  const dir = await window.api.pickWorkspace(state.root ?? state.recentRoots[0])
   if (!dir) return
   state.root = dir
   state.icons = {}
@@ -687,6 +693,44 @@ async function restoreLastWorkspace(): Promise<boolean> {
     forgetRoot(dir)
     return false
   }
+}
+
+/**
+ * 关闭当前工作区，回到欢迎页。
+ *
+ * 给「从最近列表里删掉当前那个」用：只解除记录，**一个文件都不删**。
+ * 先保存正在写的那篇 —— 否则「移除列表」会顺手把没落盘的字弄丢。
+ */
+async function closeWorkspace(): Promise<boolean> {
+  const root = state.root
+  if (!root) return false
+  try {
+    if (dirty.value) await saveNote()
+  } catch {
+    return false
+  }
+  forgetRoot(root)
+  try {
+    localStorage.removeItem(LAST_ROOT_KEY)
+  } catch {
+    /* 清不掉也只是下次启动还回到这里，不影响本次 */
+  }
+  state.root = null
+  state.tree = []
+  state.activePath = null
+  state.activeTag = null
+  state.draft = ''
+  state.savedDraft = ''
+  state.expanded = {}
+  state.icons = {}
+  state.tagIcons = {}
+  state.graphOpen = false
+  state.mapOpen = false
+  state.mainView = 'note'
+  state.navFilter = 'all'
+  state.searchQuery = ''
+  state.loading = false
+  return true
 }
 
 function loadRoots() {
@@ -948,8 +992,19 @@ async function setNoteTags(p: string, tags: string[]): Promise<boolean> {
   const next = writeTags(doc, clean)
   if (next === doc) return false
 
-  if (p === state.activePath) state.draft = next
-  else await window.api.writeNote(p, next)
+  if (p === state.activePath) {
+    /* 改的是正在编辑的这一篇：先写进 draft，然后**立刻落盘**。
+       不能只改 draft 就往下走 —— 下面那行 refreshTree 读的是磁盘，
+       而自动保存还有 600ms 防抖，读的时候盘上还是旧的那份。结果就是
+       侧栏标签清单里没有刚建的那个标签，弹窗里也刷不出来：用户以为
+       没生效，其实只是晚了半秒 —— 时快时慢，试几次才「成功」。
+       走 saveNote 而不是 api.writeNote，是为了让 savedDraft / 历史快照
+       一起更新，别让这次写入和自动保存打架。 */
+    state.draft = next
+    await saveNote({ silent: true })
+  } else {
+    await window.api.writeNote(p, next)
+  }
 
   await refreshTree()
   return true
@@ -3246,10 +3301,7 @@ function applySettings() {
   /* 主题也在这份设置里。切库时要跟着换 —— 否则在新库改过的主题，
      回到旧库还停在那边的那一套。没有这个键就不动，沿用开机那份。 */
   const th = setting<string>('nota-theme', '')
-  if (th === 'light' || th === 'dark') {
-    state.theme = th
-    document.documentElement.setAttribute('data-theme', th)
-  }
+  if (th === 'light' || th === 'dark' || th === 'system') applyTheme(th)
   initAccent()
   initAi()
   initPrefs2()
@@ -3304,9 +3356,33 @@ function initAccent() {
   setAccent(ACCENTS.some((a) => a.id === saved) ? (saved as AccentName) : 'celadon')
 }
 
-function setTheme(t: 'light' | 'dark') {
+/** 系统外观媒体查询。只在浏览器环境里建，测试导入 store 时不一定有 window */
+let themeMQ: MediaQueryList | null = null
+let themeMQBound = false
+
+function systemPrefersDark(): boolean {
+  return !!themeMQ && themeMQ.matches
+}
+
+/** 按模式算出实际主题写到 <html data-theme>。state.theme 永远是解析后的值 */
+function applyTheme(mode: ThemeMode) {
+  state.themeMode = mode
+  const t = mode === 'system' ? (systemPrefersDark() ? 'dark' : 'light') : mode
   state.theme = t
   document.documentElement.setAttribute('data-theme', t)
+}
+
+/** 系统在日落时切换深浅色：只有「跟随系统」模式才需要跟着变 */
+function bindSystemTheme() {
+  if (themeMQBound || !themeMQ) return
+  themeMQBound = true
+  themeMQ.addEventListener('change', () => {
+    if (state.themeMode === 'system') applyTheme('system')
+  })
+}
+
+function setTheme(t: ThemeMode) {
+  applyTheme(t)
   remember('nota-theme', t)
 }
 
@@ -3343,18 +3419,21 @@ function initAi() {
  * 参数交给 preload（`api.bootTheme`）。副本没了，第一帧照样是对的。
  */
 function initTheme() {
+  themeMQ = window.matchMedia('(prefers-color-scheme: dark)')
   /* 只认字符串。preload 版本对不上时 `bootTheme` 可能根本不存在，
      而 `??` 对「存在但是个怪东西」没辙 —— 那会把 data-theme 写成
-     "[object Object]" 之类，整屏配色直接回到无色。 */
+     "[object Object]" 之类，整屏配色直接回到无色。
+     主进程拿到的若是"跟随系统"，已经在开窗前解析成了 light/dark。 */
   const boot = window.api?.bootTheme
   const t =
     typeof boot === 'string' && boot
       ? boot
-      : window.matchMedia('(prefers-color-scheme: dark)').matches
+      : systemPrefersDark()
         ? 'dark'
         : 'light'
   state.theme = t
   document.documentElement.setAttribute('data-theme', t)
+  bindSystemTheme()
 }
 
 /* ── 云同步（WebDAV）── */
@@ -4207,6 +4286,7 @@ export const store = {
   bootFirstRun,
   openWorkspace,
   switchWorkspace,
+  closeWorkspace,
   forgetRoot,
   refreshTree,
   reloadWorkspace,

@@ -755,16 +755,21 @@ onBeforeUnmount(() => {
   font-size: 10px;
 }
 
+/* 标签用中性描边胶囊，不再借用强调色 —— 强调色只留给「当前选中 / 可点击」
+   这类交互态，否则一列笔记里全是同色的标签，分不出哪个才是选中的那篇。
+   这也跟侧栏的标签胶囊、便签页的标签筛选是同一副长相。 */
 .nl-tag {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--n-accent-soft) 90%, transparent);
-  color: color-mix(in oklab, var(--n-accent) 82%, var(--n-fg));
+  border: 1px solid var(--n-line);
+  background: var(--n-surface);
+  color: var(--n-fg-dim);
   white-space: nowrap;
 }
 
 .nl-tag-none {
+  border-color: transparent;
   background: none;
   color: var(--n-fg-faint);
 }

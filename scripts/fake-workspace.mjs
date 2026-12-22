@@ -395,6 +395,14 @@ export function makeInject(opts = {}) {
 export const openNoteExpr = (name) =>
   `(() => { const t=[...document.querySelectorAll('.nlist .nl-item')].find(b=>(b.querySelector('.nl-text')?.textContent??'').includes(${JSON.stringify(name)})); t?.click(); return !!t })()`
 
-/** 侧栏导航（所有笔记 / 收藏 / 附件库 / 回收站 / AI 编写 …） */
-export const navExpr = (label) =>
-  `(() => { const t=[...document.querySelectorAll('.panel .nav-item')].find(b=>(b.querySelector('.nav-label')?.textContent??'').trim()===${JSON.stringify(label)}); t?.click(); return !!t })()`
+/** 侧栏导航（所有笔记 / 收藏 / 附件库 / 回收站 / AI 编写 …）。
+ *  回收站 / 关系图 / 全文搜索已从导航行收进顶栏与底栏图标，这里按 data-role 兼容旧调用 */
+export const navExpr = (label) => {
+  if (label === '回收站')
+    return `(() => { const b = document.querySelector('.foot-btn[data-role="foot-trash"]'); b?.click(); return !!b })()`
+  if (label === '关系图')
+    return `(() => { const b = document.querySelector('.mini[data-role="side-graph"]'); b?.click(); return !!b })()`
+  if (label === '全文搜索')
+    return `(() => { const b = document.querySelector('.mini[data-role="side-search"]'); b?.click(); return !!b })()`
+  return `(() => { const t=[...document.querySelectorAll('.panel .nav-item')].find(b=>(b.querySelector('.nav-label')?.textContent??'').trim()===${JSON.stringify(label)}); t?.click(); return !!t })()`
+}

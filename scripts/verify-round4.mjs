@@ -431,7 +431,7 @@ const entries = await evaluate(`(() => ({
   // 工具栏里那个 AI 下拉已经删掉，不该再出现
   toolbarAi: !!document.querySelector('.tb-btn.tb-ai'),
   navLib: !![...document.querySelectorAll('.panel .nav-item')].find(b => (b.querySelector('.nav-label')?.textContent ?? '').includes('附件库')),
-  navTrash: !![...document.querySelectorAll('.panel .nav-item')].find(b => (b.querySelector('.nav-label')?.textContent ?? '').includes('回收站')),
+  navTrash: !!document.querySelector('.foot-btn[data-role="foot-trash"]'),
   navAi: !![...document.querySelectorAll('.panel .nav-item')].find(b => (b.querySelector('.nav-label')?.textContent ?? '').includes('AI 编写')),
 }))()`)
 ok(

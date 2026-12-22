@@ -71,6 +71,15 @@ try {
   ok('字数不计空白', list1[0].chars === 13, String(list1[0].chars))
   ok('写盘不留 .tmp', !(await fs.readdir(dir)).some((n) => n.endsWith('.tmp')))
 
+  /* 把字全删了：磁盘上那份要跟着消失。只「不写」的话旧内容还留在那儿，
+     下次打开原样回来 —— 用户会以为删不掉。 */
+  await S.writeSticky(dir, a.id, '')
+  ok(
+    '清空正文后 .md 也删掉',
+    !(await fs.stat(path.join(dir, `${a.id}.md`)).then(() => true, () => false)),
+  )
+  await S.writeSticky(dir, a.id, '# 买牛奶\n顺便看看有没得鸡蛋')
+
   /* ── 归档 / 恢复 ── */
   await S.patchSticky(dir, a.id, { closedAt: Date.now() })
   eq('归档后默认仍能列出来（能捞回来）', (await S.listStickies(dir)).length, 1)
@@ -390,6 +399,40 @@ try {
   await S.addShot(dir, onlyShot.id, PNG, 'png')
   const onlyShotSaved = await S.saveToVault(dir, onlyShot.id, vault)
   ok('只有图没写字的便签也能存', onlyShotSaved.ok === true, onlyShotSaved.error)
+
+  /* 新格式：图是正文里的一行，不是挂在记录上的附件。
+     存为笔记时必须**就地**把那一行改写成 attachments 路径 —— 图要是被挪到
+     末尾，用户原来写的顺序就乱了（「先看图再写结论」变成「结论在前」）。 */
+  const inline = await S.createSticky(dir)
+  const inlineShot = await S.addShot(dir, inline.id, PNG, 'png')
+  const inlineBody = `上面一行\n![](media/${inlineShot.name})\n下面一行`
+  await S.writeSticky(dir, inline.id, inlineBody)
+
+  const inlineRec = (await S.listStickies(dir)).find((r) => r.id === inline.id)
+  ok('列表标题不拿图片路径当标题', inlineRec?.title === '上面一行', inlineRec?.title)
+  ok('字数不把图片路径算进去', inlineRec?.chars === '上面一行下面一行'.length, String(inlineRec?.chars))
+
+  const inlineSaved = await S.saveToVault(dir, inline.id, vault)
+  ok('带内嵌图的便签能存进库', inlineSaved.ok === true, inlineSaved.error)
+  const inlineText = await fs.readFile(path.join(vault, inlineSaved.rel ?? 'x'), 'utf8')
+  ok(
+    '正文里的图被就地改写成 attachments 路径（顺序不变）',
+    /上面一行\n!\[\]\(attachments\/[^)\s]+\)\n下面一行/.test(inlineText),
+    JSON.stringify(inlineText),
+  )
+
+  /* 只有图、没有字的那张：标题要认得出是张图片便签，不能叫「空白便签」 */
+  const picOnly = await S.createSticky(dir)
+  const picShot = await S.addShot(dir, picOnly.id, PNG, 'png')
+  await S.writeSticky(dir, picOnly.id, `![](media/${picShot.name})`)
+  const picRec = (await S.listStickies(dir)).find((r) => r.id === picOnly.id)
+  ok('只有图的便签标题是「图片便签」', picRec?.title === '图片便签', picRec?.title)
+
+  /* 给只有图的那张改名，不能把图片那一行顶掉 */
+  await S.renameSticky(dir, picOnly.id, '改个名')
+  const renamed = await S.readSticky(dir, picOnly.id)
+  ok('改名不会吃掉图片行', renamed.includes(`media/${picShot.name}.`) || /!\[\]\(media\//.test(renamed), JSON.stringify(renamed))
+  ok('改名写进去了', renamed.includes('改个名'), JSON.stringify(renamed))
 
   /* 彻底删掉一张贴过图的纸，图要跟着走（不然删十次攒下几十兆垃圾） */
   const imgTrash = await S.createSticky(dir)

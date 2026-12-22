@@ -33,7 +33,8 @@ contextBridge.exposeInMainWorld('pathForFile', (file: File): string => {
  * 每个方法对应主进程里一个 ipcMain.handle。
  */
 contextBridge.exposeInMainWorld('api', {
-  pickWorkspace: (): Promise<string | null> => ipcRenderer.invoke('workspace:pick'),
+  pickWorkspace: (startDir?: string): Promise<string | null> =>
+    ipcRenderer.invoke('workspace:pick', startDir),
   /* 首次启动准备笔记库（建目录 + 写欢迎文档）。已有内容就原样打开，不写任何文件 */
   ensureVault: (): Promise<{
     root: string | null

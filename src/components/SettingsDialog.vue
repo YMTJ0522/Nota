@@ -21,6 +21,7 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  Monitor,
   Moon,
   Palette,
   Pencil,
@@ -151,7 +152,7 @@ async function toggleAutoStart() {
   try {
     const ok = await window.api.setAutoStart(want)
     await loadDesk()
-    if (want && !ok) toast('开机自启没设上，可能被安全软件拦了')
+    if (want && !ok) toast('开机自启没设上：注册表那条没写成，稍后再点一次试试')
   } finally {
     deskBusy.value = false
   }
@@ -710,14 +711,14 @@ async function changeWorkspace() {
                 <div class="st-row">
                   <div class="st-label">
                     <span class="st-name">主题</span>
-                    <span class="st-desc">浅色适合白天，深色适合夜间写作</span>
+                    <span class="st-desc">浅色适合白天，深色适合夜间写作；跟随系统会随系统的深浅色一起切</span>
                   </div>
                   <div class="st-seg" role="radiogroup" aria-label="主题">
                     <button
                       class="st-seg-btn"
                       role="radio"
-                      :aria-checked="state.theme === 'light'"
-                      :class="{ on: state.theme === 'light' }"
+                      :aria-checked="state.themeMode === 'light'"
+                      :class="{ on: state.themeMode === 'light' }"
                       @click="store.setTheme('light')"
                     >
                       <Sun :size="13" :stroke-width="1.9" /><span>浅色</span>
@@ -725,11 +726,20 @@ async function changeWorkspace() {
                     <button
                       class="st-seg-btn"
                       role="radio"
-                      :aria-checked="state.theme === 'dark'"
-                      :class="{ on: state.theme === 'dark' }"
+                      :aria-checked="state.themeMode === 'dark'"
+                      :class="{ on: state.themeMode === 'dark' }"
                       @click="store.setTheme('dark')"
                     >
                       <Moon :size="13" :stroke-width="1.9" /><span>深色</span>
+                    </button>
+                    <button
+                      class="st-seg-btn"
+                      role="radio"
+                      :aria-checked="state.themeMode === 'system'"
+                      :class="{ on: state.themeMode === 'system' }"
+                      @click="store.setTheme('system')"
+                    >
+                      <Monitor :size="13" :stroke-width="1.9" /><span>跟随系统</span>
                     </button>
                   </div>
                 </div>
@@ -1303,7 +1313,7 @@ async function changeWorkspace() {
                 <p class="ab-lead">
                   一个轻量的本地 Markdown 笔记应用。笔记就是普通的 <code>.md</code> 文件，
                   放在你自己选的目录里，随时可以用别的编辑器打开、用 Git 管理、直接拷走。
-                  没有账号，没有服务端，没有云端同步 —— 所有东西都留在你自己的磁盘上。
+                  没有账号，没有服务端，笔记默认留在你自己的磁盘上。AI 编写和云同步都是可选项：不填配置就不出网，填了也只连你自己给的地址。
                 </p>
 
                 <div class="ab-cards">

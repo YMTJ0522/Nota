@@ -810,6 +810,62 @@ ok(
   gutter,
 )
 
+/* ══ 17b. 最近文件夹能管理：每行都有移除按钮，移除不删磁盘文件 ══
+   真机反馈「只能添加不能删，桌面上越建越多」—— 现在每行尾有一枚 ×：
+   先摘掉不在当前的那个（列表立刻少一项、还留在这个库），
+   再摘掉当前那个（回到欢迎页、记录清空、文件夹本身不去动它）。 */
+const rootsDel = await evaluate(`(async () => {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms))
+  const q = (s) => document.querySelector(s)
+  const rows = () => [...document.querySelectorAll('.fp-menu .fp-row')].map((row) => ({
+    name: row.querySelector('.n-menu-name')?.textContent ?? '',
+    del: !!row.querySelector('.fp-del'),
+  }))
+  q('.foot-pick .fp-btn')?.click()
+  await wait(400)
+  const before = rows()
+  // 摘掉非当前项 ws
+  const other = [...document.querySelectorAll('.fp-menu .fp-row')]
+    .find((row) => row.querySelector('.n-menu-name')?.textContent === 'ws')
+  other?.querySelector('.fp-del')?.click()
+  await wait(300)
+  const afterOther = {
+    rows: rows(),
+    stillHere: q('.fp-name')?.textContent ?? '',
+    stored: localStorage.getItem('nota-roots') ?? '',
+    menuOpen: !!q('.fp-menu'),
+  }
+  // 摘掉当前项 另一个库
+  const cur = [...document.querySelectorAll('.fp-menu .fp-row')]
+    .find((row) => row.querySelector('.n-menu-name')?.textContent === '另一个库')
+  cur?.querySelector('.fp-del')?.click()
+  await wait(700)
+  return {
+    before,
+    afterOther,
+    closed: !q('.foot-pick'),
+    welcome: !!q('.welcome'),
+    storedAfter: localStorage.getItem('nota-roots') ?? '',
+    lastRoot: localStorage.getItem('nota-last-root'),
+  }
+})()`)
+ok(
+  '17b.最近文件夹能移除：每行有 ×，摘非当前项只删记录，摘当前项回到欢迎页（不删磁盘文件）',
+  rootsDel.before.length === 2 &&
+    rootsDel.before.every((r) => r.del) &&
+    rootsDel.afterOther.rows.length === 1 &&
+    rootsDel.afterOther.rows[0].name === '另一个库' &&
+    rootsDel.afterOther.stillHere === '另一个库' &&
+    rootsDel.afterOther.stored.includes('另一个库') &&
+    !rootsDel.afterOther.stored.includes('"ws"') &&
+    rootsDel.afterOther.menuOpen &&
+    rootsDel.closed &&
+    rootsDel.welcome &&
+    rootsDel.storedAfter === '[]' &&
+    rootsDel.lastRoot === null,
+  rootsDel,
+)
+
 /* ══ 19. 零异常 ══ */
 ok('19.全程零 JS 异常', errors.length === 0, errors.slice(0, 4))
 

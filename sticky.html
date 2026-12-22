@@ -4,13 +4,18 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="./icon.png" />
     <!--
-      便签窗口是独立入口，比主界面收得更紧：不需要自定义协议、不需要
-      连外网（它不发任何网络请求），所以 connect-src 只留 'self'。
-      万一哪天便签里被塞了注入内容，它连不出去。
+      便签窗口是独立入口，比主界面收得更紧：不需要连外网（它不发任何网络
+      请求），所以 connect-src 只留 'self'。万一哪天便签里被塞了注入内容，
+      它连不出去。
+
+      img-src 里的 nota-media: 不能省 —— 贴进来的图存在便签目录的 media/
+      下，主进程给出来的是 nota-media://local/<绝对路径>。少了这一条，
+      图片字节明明写盘了，<img> 却被 CSP 拦下：表现就是「粘得进去、
+      看不见」。只放开图片，别的协议一律不放。
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: nota-media:; font-src 'self' data:"
     />
     <title>便签</title>
   </head>

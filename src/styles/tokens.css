@@ -270,6 +270,63 @@
   --n-mask: rgba(0, 0, 0, 0.56);
 }
 
+/* ── 强调色 × 纸底色温 ──
+   七套强调色共用一张暖米纸时，青瓷、朱砂、琥珀压上去很顺；
+   但靛蓝、湖蓝、紫藤这类冷色会被暖底衬得发灰，反过来暖色贴在
+   偏蓝的深底上也像贴在冷玻璃上。这里不新增开关，只按强调色的
+   色温微调底层的 4~5 个变量：冷色在浅色下把纸收成中性冷白，
+   暖色在深色下把底暖两三度；青瓷和石墨是中性色，保持原样。
+   只作用于 data-bg='paper'：纯色风格本来就是中性白，不需要再调。 */
+:root[data-bg='paper'][data-theme='light']:is(
+    [data-accent='indigo'],
+    [data-accent='lagoon'],
+    [data-accent='wisteria']
+  ) {
+  --n-bg: #f7f8fb;
+  --n-surface: #f1f3f7;
+  --n-raised: #ffffff;
+  --n-sunken: #eceff4;
+  --n-line: #e2e6ec;
+  --n-line-strong: #cdd4de;
+  --n-code-bg: #eff2f6;
+  --n-block-bg: #f3f5f9;
+  --n-block-line: #dfe4ec;
+  --n-block-head: #edf0f5;
+}
+
+:root[data-bg='paper'][data-theme='dark']:is(
+    [data-accent='indigo'],
+    [data-accent='lagoon'],
+    [data-accent='wisteria']
+  ) {
+  --n-bg: #15171b;
+  --n-surface: #1b1d22;
+  --n-raised: #23262c;
+  --n-sunken: #121418;
+  --n-line: #30333b;
+  --n-line-strong: #424650;
+  --n-code-bg: #181b20;
+  --n-block-bg: #1c1f24;
+  --n-block-line: #30333b;
+  --n-block-head: #212429;
+}
+
+:root[data-bg='paper'][data-theme='dark']:is(
+    [data-accent='cinnabar'],
+    [data-accent='amber']
+  ) {
+  --n-bg: #181614;
+  --n-surface: #1e1c19;
+  --n-raised: #262320;
+  --n-sunken: #141210;
+  --n-line: #37332e;
+  --n-line-strong: #4a453d;
+  --n-code-bg: #1b1917;
+  --n-block-bg: #201e1b;
+  --n-block-line: #38342e;
+  --n-block-head: #25221f;
+}
+
 /* ─────────────────────────────────────────────
    强调色板：7 套，挂在 <html data-accent> 上
    只写主色，soft / selection / active-line 都由 color-mix 自动派生，

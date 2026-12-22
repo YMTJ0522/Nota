@@ -24,7 +24,9 @@ await sleep(600)
 
 const nav = (label) =>
   evaluate(
-    `(() => { const b=[...document.querySelectorAll('.panel .nav-item')].find(x=>(x.querySelector('.nav-label')?.textContent??'').trim()===${JSON.stringify(label)}); b?.click(); return !!b })()`,
+    label === '回收站'
+      ? `(() => { const b=document.querySelector('.foot-btn[data-role="foot-trash"]'); b?.click(); return !!b })()`
+      : `(() => { const b=[...document.querySelectorAll('.panel .nav-item')].find(x=>(x.querySelector('.nav-label')?.textContent??'').trim()===${JSON.stringify(label)}); b?.click(); return !!b })()`,
   )
 const acts = () =>
   evaluate(

@@ -292,7 +292,7 @@ console.log('  →', await shot(`${OUT}/outline.png`))
 /* ④ 关系图 */
 await evaluate(`
   (() => {
-    const b = [...document.querySelectorAll('.nav-item')].find((x) => x.textContent.includes('关系图'))
+    const b = document.querySelector('[data-role="side-graph"]')
     b?.click()
     return !!b
   })()
@@ -303,7 +303,7 @@ console.log('  →', await shot(`${OUT}/graph.png`))
 /* ⑤ 搜索面板：搜「脚本」—— 标题和正文都命中，两段结果都露出来 */
 await evaluate(`
   (() => {
-    const b = [...document.querySelectorAll('.nav-item')].find((x) => x.textContent.includes('关系图'))
+    const b = document.querySelector('[data-role="side-graph"]')
     b?.click()
     return !!b
   })()

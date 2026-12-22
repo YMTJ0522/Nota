@@ -23,8 +23,9 @@
  *    不是 PORTABLE_EXECUTABLE_DIR（用户把 exe 放在哪），拷错了会拷成空目录。
  * 3. 拷完必须从新位置启动再退出；否则进程一退，临时目录被壳删掉，
  *    用户看到的是「装完打不开」。
- * 4. 卸载要把自己删掉：先登记一个延迟删除（cmd + ping 等两秒），
- *    再 quit。别的办法都删不掉正在运行的 exe。
+ * 4. 卸载要把自己删掉：先登记一个延迟删除（.vbs + WScript.Sleep 等进程退出），
+ *    再 quit。别的办法都删不掉正在运行的 exe。用 .vbs 而不是 .cmd 是为了
+ *    卸载时不闪出控制台窗口。
  * 5. 笔记与设置一概不动 —— deleteAppDataOnUninstall 这个选项没有了，
  *    现在是我们在卸载时明确只删程序目录。
  */
@@ -198,6 +199,21 @@ async function unregister() {
   await run('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', body])
 }
 
+/**
+ * 摘掉开机自启。
+ *
+ * 走 Electron 那套（值名是 AppUserModelID），而不是按产品名写死一个
+ * 「Nota」——值名从一开始就不叫 Nota，按名字删会删空。失败也不影响卸载：
+ * 主体是删文件，这一项只是别让注册表指向一个已经不在的路径。
+ */
+async function clearAutoStart() {
+  try {
+    app.setLoginItemSettings({ openAtLogin: false, args: ['--hidden'] })
+  } catch (e) {
+    logError('autostart-clear', e)
+  }
+}
+
 /* ── 界面 ── */
 
 function createUi() {
@@ -339,8 +355,12 @@ async function doInstall() {
 
 async function doUninstall() {
   const dir = path.dirname(process.execPath)
-  send('installer:phase', { label: '正在移除快捷方式', percent: 10 })
+  send('installer:phase', { label: '正在移除快捷方式', percent: 8 })
   await removeShortcuts()
+  /* 自启登记也得一起摘掉：留着的话下次开机 Windows 会去找一个已经不存在
+     的 exe，任务管理器的「启动」里还会留一条删不掉的空项 */
+  send('installer:phase', { label: '正在清理开机启动项', percent: 30 })
+  await clearAutoStart()
   send('installer:phase', { label: '正在清除卸载信息', percent: 55 })
   await unregister()
   send('installer:phase', { label: '正在删除程序文件', percent: 80 })
@@ -356,35 +376,49 @@ async function doUninstall() {
 
 /**
  * 写一个自删脚本，交给资源管理器执行。
- * 脚本内容用 PowerShell 写盘（-Encoding Default），因为路径里可能带中文，
- * 从 Node 直接写会是 UTF-8 —— cmd 按系统代码页读，中文路径会变问号。
+ *
+ * 为什么是 .vbs 而不是 .cmd：explorer 起 .cmd 会**带出一个控制台窗口**，
+ * 黑框闪一下才消失 —— 卸载的人看到的是「这软件卸个载还弹命令行」，而且
+ * 那一下往往还会把鼠标焦点抢走。.vbs 由 wscript.exe 执行，那是 GUI 子
+ * 系统程序，从头到尾没有窗口。要做的事（等 exe 解锁、删目录、删自己）
+ * FileSystemObject 全都能做，不需要借 cmd 的 rmdir。
+ *
+ * 编码：UTF-16LE + BOM。路径里可能有中文，UTF-8 交给 wscript 会读歪；
+ * 而 ANSI 又不保证每台机器的代码页都装得下。这个组合 wscript 认，
+ * 中文路径原样可用 —— 也就不必再借 PowerShell 转一层编码了。
+ *
+ * 启动方式仍然是 explorer：本进程一退，宿主（portable 的壳 / 启动它的
+ * 终端）会把整棵进程树收掉，自己 spawn 出来的清理脚本活不过第一行。
  */
 async function scheduleWipe(dir: string) {
-  const bat = path.join(os.tmpdir(), `nota-cleanup-${process.pid}.cmd`)
+  const vbs = path.join(os.tmpdir(), `nota-cleanup-${process.pid}.vbs`)
+  /** VBS 里的字符串就是双引号，内部的双引号翻倍 */
+  const q = (s: string) => '"' + s.replace(/"/g, '""') + '"'
   const lines = [
-    '@echo off',
-    `set "D=${dir}"`,
-    'for /l %%i in (1,1,40) do (',
-    '  if not exist "%D%\\Nota.exe" goto wipe',
-    '  del /f /q "%D%\\Nota.exe" >nul 2>&1',
-    '  ping -n 2 127.0.0.1 >nul',
-    ')',
-    ':wipe',
-    'rmdir /s /q "%D%" >nul 2>&1',
-    'del /f /q "%~f0" >nul 2>&1',
-  ]
-  const here = ["@'", ...lines, "'@"].join('\r\n')
-  const ps = [
-    `${here} | Set-Content -LiteralPath ${psQuote(bat)} -Encoding Default`,
-  ].join('\n')
-  const code = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps])
-  if (code !== 0 || !fs.existsSync(bat)) {
-    logError('wipe-script', new Error('写清理脚本失败 code=' + code + ' ' + bat))
+    'On Error Resume Next',
+    `D = ${q(dir)}`,
+    'If Len(D) < 8 Then WScript.Quit',
+    'Set fso = CreateObject("Scripting.FileSystemObject")',
+    `exe = D & "\\${path.basename(process.execPath)}"`,
+    // 进程还活着的时候 exe 被锁着，删不掉；等它退出，最多等 30 秒
+    'For i = 1 To 60',
+    '  If Not fso.FileExists(exe) Then Exit For',
+    '  fso.DeleteFile exe, True',
+    '  WScript.Sleep 500',
+    'Next',
+    'fso.DeleteFolder D, True',
+    'fso.DeleteFile WScript.ScriptFullName, True',
+  ].join('\r\n')
+
+  try {
+    await fsp.writeFile(vbs, '\ufeff' + lines, 'utf16le')
+  } catch (e) {
+    logError('wipe-script', e)
     return
   }
   try {
-    // explorer 接到 .cmd 会直接执行它；这一步把脚本挪出了本进程的进程树
-    spawn('explorer.exe', [bat], { detached: true, stdio: 'ignore' }).unref()
+    // explorer 接到 .vbs 会交给 wscript 跑；这一步把脚本挪出了本进程的进程树
+    spawn('explorer.exe', [vbs], { detached: true, stdio: 'ignore' }).unref()
   } catch (e) {
     logError('wipe-spawn', e)
   }
