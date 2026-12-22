@@ -89,15 +89,30 @@ def put(sftp, local, remote, label='', progress=False):
     if label:
         print(f'上传 {label}' + (f'（{len(data) / 1048576:.1f} MB）' if progress else '') + ' …')
 
-    # 断点续传：远端已有且不比本地大 → 接着传；否则重传
+    # 断点续传：远端已有且「确实等于本地文件的前一段」→ 接着传；
+    # 只比大小会被旧版包骗了（同尺寸/旧包更大时把新包拼到旧包尾巴上，解压直接坏）。
     offset = 0
     mode = 'wb'
     try:
         rsize = sftp.stat(remote).st_size
         if 0 < rsize <= len(data):
-            offset = rsize
-            mode = 'ab'
-            print(f'  远端已有 {rsize / 1048576:.1f} MB，从断点续传', flush=True)
+            probe = min(rsize, 65536)
+            with sftp.file(remote, 'rb') as rf:
+                head = rf.read(probe)
+                rf.seek(rsize - probe)
+                tail = rf.read(probe)
+            same = head == data[:probe] and tail == data[rsize - probe:rsize]
+            if same and rsize == len(data):
+                print('  远端已是同一份文件，跳过上传', flush=True)
+                if label:
+                    print(f'  完成，用时 {time.time() - t0:.1f}s')
+                return
+            if same:
+                offset = rsize
+                mode = 'ab'
+                print(f'  远端已有 {rsize / 1048576:.1f} MB，从断点续传', flush=True)
+            else:
+                print(f'  远端已有 {rsize / 1048576:.1f} MB 但不是这份，从头重传', flush=True)
     except IOError:
         pass
 
